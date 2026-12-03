@@ -153,3 +153,54 @@ test('wide PDF text item gaps separate explicit source labels without merging va
   assert.deepEqual(result.evidence.payeYtd,{page:1,text:'Taxable pay YTD 12458.00 PAYE YTD 1588.25'});
   assert.deepEqual(result.warnings,[]);
 });
+
+const positioned=(y,...items)=>({
+  page:1,text:items.map(([text])=>text).join(' '),
+  items:items.map(([text,x,width])=>({text,x,y,width}))
+});
+
+test('a labelled YTD side panel is read separately from same-line deductions',()=>{
+  const {values,evidence,warnings}=parse([
+    ...lines('Employer: Example Ltd\nPay date: 30/11/2026'),
+    positioned(150,['Payments',20,50],['Deductions',200,60],['Year to Date',380,65]),
+    positioned(163,['Basic Pay',20,55],['3,450.00',130,42],['PAYE',200,30],['589.40',310,35],
+      ['Taxable Gross Pay',380,98],['27,600.00',520,49]),
+    positioned(176,['Pension',200,39],['97.00',310,29],['Tax Paid',380,45],['4,170.72',520,45]),
+    positioned(189,['NI',200,16],['115.30',310,35],['National Insurance',380,93],['922.40',520,43]),
+    positioned(240,['Taxable Pay',380,63],['3,450.00',520,42])
+  ]);
+  assert.deepEqual(values,{employer:'Example Ltd',date:'2026-11-30',taxableYtd:'27600.00',payeYtd:'4170.72'});
+  assert.equal(evidence.payeYtd.text,'Year to Date · Tax Paid 4,170.72');
+  assert.deepEqual(warnings,[]);
+});
+
+test('amounts immediately below explicit YTD headings map to their own columns',()=>{
+  const {values,evidence,warnings}=parse([
+    ...lines('Employer: Example Ltd\nPay date: 30/11/2026'),
+    positioned(150,['Gross Pay YTD',20,80],['Taxable Pay YTD (£)',155,109],
+      ['Tax paid YTD',296,71],['NI YTD',414,41],['Net Pay YTD',487,69]),
+    positioned(166,['29,125.00',45,52],['27,600.00',190,55],['4,170.72',318,47],['922.40',421,36],['23,481.88',503,52])
+  ]);
+  assert.deepEqual(values,{employer:'Example Ltd',date:'2026-11-30',taxableYtd:'27600.00',payeYtd:'4170.72'});
+  assert.equal(evidence.taxableYtd.text,'Taxable Pay YTD (£) · 27,600.00');
+  assert.deepEqual(warnings,[]);
+});
+
+test('positioned layouts with misplaced or distant amounts still require review',()=>{
+  const result=parse([
+    ...lines('Employer: Example Ltd\nPay date: 30/11/2026'),
+    positioned(150,['Taxable Pay YTD',155,98],['Gross Pay YTD',285,82],['Income Tax YTD',414,85]),
+    positioned(162,['29,125.00',280,47],['0.00',464,26],['32.20',490,28]),
+    positioned(203,['4,300.00',190,45])
+  ]);
+  assert.deepEqual(result.values,{employer:'Example Ltd',date:'2026-11-30'});
+  assert.equal(result.warnings.length,2);
+});
+
+test('explicit inline YTD labels retain word gaps within a single PDF item',()=>{
+  const result=parse([
+    positioned(20,['Employer: Example Ltd    Pay date: 30/11/2026',20,235]),
+    positioned(45,['Taxable Income to Date (£): 9000.00    PAYE Paid YTD: 450.00',20,310])
+  ]);
+  assert.deepEqual(result.values,{employer:'Example Ltd',date:'2026-11-30',taxableYtd:'9000.00',payeYtd:'450.00'});
+});

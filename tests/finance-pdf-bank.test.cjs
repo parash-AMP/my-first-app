@@ -111,3 +111,80 @@ test('explicit account currency and inconsistent opening and closing totals are 
  assert.equal(result.rows.length,1);
  assert.match(result.warnings.join(' '),/do not add up/);
 });
+
+test('uses explicit statement ending year for abbreviated UK dates and preserves an unresolved amount',()=>{
+ const result=bank.statement(page('Statement period: 1 November – 30 November 2026','Date Description Amount',
+   'Thu 5 Nov Unknown direction 4.10'),options);
+ assert.equal(result.rows.length,0);
+ assert.equal(result.unresolved[0].date,'2026-11-05');
+ assert.equal(result.unresolved[0].magnitude,410);
+ assert.equal(result.unresolved[0].amount,undefined);
+});
+
+test('the printed debit and credit order can identify amounts when every column is present',()=>{
+ const result=bank.statement(page('Date Details Paid in Paid out Balance',
+   '2026-11-01 Salary 1,000.00 0.00 1,000.00','2026-11-02 Mortgage 0.00 200.00 800.00'),options);
+ assert.deepEqual(result.rows.map(row=>row.amount),[100000,-20000]);
+ assert.equal(result.reconciliation.verifiedRows,1);
+ assert.equal(result.reconciliation.canReviewBatch,false);
+ assert.deepEqual(result.unresolved,[]);
+});
+
+test('a separate positioned balance cell does not hide a text-combined transaction amount',()=>{
+ const result=bank.statement(page(general,
+   at(['Opening balance',99],['123.45',468]),
+   at(['05/11/2026',20],['Internet transfer 12.34',99],['111.11',467])),options);
+ assert.deepEqual(result.rows.map(row=>[row.description,row.amount,row.verified]),[['Internet transfer',-1234,true]]);
+ assert.equal(result.reconciliation.canReviewBatch,true);
+});
+
+function positioned(y,...columns){
+ const row=at(...columns);
+ row.items.forEach(item=>{item.y=y;});
+ return row;
+}
+
+test('joins wrapped descriptions and amounts only from nearby positioned cells',()=>{
+ const result=bank.statement(page(heading,
+   positioned(20,['Opening balance',99],['100.00',468]),
+   positioned(40,['05/11/2026',20],['Example',99]),
+   positioned(52,['5.00',305],['95.00',468]),
+   positioned(64,['Grocer store',99]),
+   positioned(80,['06/11/2026',20],['Example cafe',99],['7.00',305],['88.00',468])),options);
+ assert.deepEqual(result.rows.map(row=>[row.description,row.amount]),[['Example Grocer store',-500],['Example cafe',-700]]);
+ assert.match(result.rows[0].source.text,/Grocer store/);
+ assert.equal(result.reconciliation.canReviewBatch,true);
+ assert.equal(result.reconciliation.verifiedRows,2);
+});
+
+test('uses both printed subtotals to resolve a single unsigned amount and checks batch coverage',()=>{
+ const lines=['Total money in £1,000.00','Total money out £200.00',
+   'Date Description Amount','2026-11-01 Payroll 1,000.00','2026-11-02 Mortgage -200.00'];
+ const result=bank.statement(page(...lines),options);
+ assert.deepEqual(result.rows.map(row=>row.amount),[100000,-20000]);
+ assert.equal(result.reconciliation.verifiedRows,0);
+ assert.equal(result.reconciliation.canReviewBatch,true);
+ assert.equal(result.reconciliation.printedTotalsMatch,true);
+ assert.equal(result.reconciliation.creditTotal,100000);
+ assert.equal(result.reconciliation.debitTotal,20000);
+ assert.equal(result.reconciliation.netTotal,80000);
+ assert.equal(result.reconciliation.printedCredits,100000);
+ assert.equal(result.reconciliation.printedDebits,20000);
+
+ const mismatched=bank.statement(page('Total money in £1,001.00',...lines.slice(1,3),
+   '2026-11-01 Payroll +1,000.00','2026-11-02 Mortgage -200.00'),options);
+ assert.equal(mismatched.reconciliation.canReviewBatch,false);
+ assert.equal(mismatched.reconciliation.printedTotalsMatch,false);
+ assert.match(mismatched.warnings.join(' '),/do not match/);
+});
+
+test('pairs stacked Paid In and Paid Out headings by column position',()=>{
+ const result=bank.statement(page(
+   positioned(10,['Date',20],['Transaction details',99],['Paid',300],['Paid',380],['Balance',465]),
+   positioned(20,['Out £',300],['In £',380]),
+   positioned(32,['2026-11-04',20],['Grocer',99],['8.50',305],['91.50',468]),
+   positioned(45,['2026-11-05',20],['Employer payroll',99],['100.00',377],['191.50',464])),options);
+ assert.deepEqual(result.rows.map(row=>row.amount),[-850,10000]);
+ assert.equal(result.reconciliation.verifiedRows,1);
+ assert.deepEqual(result.unresolved,[]);
+});

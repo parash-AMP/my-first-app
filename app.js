@@ -221,8 +221,8 @@ const field=(label,name,type='text',val='',opts='')=>`<label class="form-field">
 const area=(label,name,val='')=>`<label class="form-field wide">${E(label)}<textarea name="${name}" maxlength="1200">${E(val||'')}</textarea></label>`;
 const choose=(label,name,items,val='')=>`<label class="form-field">${E(label)}<select name="${name}">${items.map(it=>{let [value,text]=Array.isArray(it)?it:[it,it];return `<option value="${E(value)}" ${String(value)===String(val)?'selected':''}>${E(text)}</option>`}).join('')}</select></label>`;
 function modalForm(kind,payload={}){let title='',body='',submit='Save',form=true;const g=app.goals.find(g=>g.id===payload.id),c=app.cases.find(c=>c.id===payload.id),p=property.properties.find(p=>p.id===payload.id);const step=g?.steps.find(s=>s.id===payload.step);switch(kind){
-case 'financeImport':title='Import bank statement';submit='Review transactions';body=`<p class="brief-note">Choose a digital GBP bank statement (PDF or CSV). Use the same account label each month so AMP can check for duplicates. PDF values and destinations must be verified before saving. The file stays in this browser.</p><div class="form-grid">${field('Account label','account','text','','required maxlength="60"')}${choose('Date format','dateOrder',[['dmy','Day / month / year (UK)'],['mdy','Month / day / year']], 'dmy')}<label class="form-field wide">Bank statement PDF or CSV<input type="file" name="statementFile" accept=".pdf,application/pdf,.csv,text/csv" required></label></div>`;break;
-case 'financeReview':title='Review statement transactions';submit='Save reviewed transactions';body=AMPFinanceUI.importReview(property,financeData(),payload.draft,payload.pdfWarnings);break;
+case 'financeImport':title='Import bank statement';submit='Review transactions';body=`<p class="brief-note">Choose a GBP bank statement (PDF or CSV). AMP reads it on this device and prepares a review. Use the same account label each month to spot duplicates.</p><div class="form-grid">${field('Account label','account','text','','required maxlength="60"')}${choose('Date format','dateOrder',[['dmy','Day / month / year (UK)'],['mdy','Month / day / year']], 'dmy')}${choose('Default for unmatched PDF rows','pdfFallback',[['personal','Everyday spending'],['review','Choose individually'],...property.properties.map(p=>['property:'+p.id,p.name])],'personal')}<label class="form-field wide">Bank statement PDF or CSV<input type="file" name="statementFile" accept=".pdf,application/pdf,.csv,text/csv" required></label></div>`;break;
+case 'financeReview':title='Review statement transactions';submit='Save reviewed transactions';body=AMPFinanceUI.importReview(property,financeData(),payload.draft,payload.pdfReview);break;
 case 'financePayslip':{const r=financeData().payslips.find(r=>r.employer===payload.id&&r.date===payload.date);title=r?'Edit payslip figures':'Record payslip figures';body=AMPFinanceUI.documentForm('payslip',AMPFinanceUI.displayDocument(r));break;}
 case 'financeMortgage':{if(!p&&!property.properties.some(r=>String(r.id)===String(payload.id)))return;
  const r=financeData().mortgages.find(r=>String(r.propertyId)===String(payload.id)&&r.date===payload.date);title=r?'Edit mortgage statement':'Record mortgage statement';body=AMPFinanceUI.documentForm('mortgage',AMPFinanceUI.displayDocument(r));break;}
@@ -525,12 +525,17 @@ async function prepareFinanceStatement(form,data) {
    toast('Reading the PDF on this device…');
    const pages=await AMPFinancePdfReader.read(file);
    if(ui.restoreBusy||ui.modal!==modal)return;
-   const {rows,warnings,unresolved}=AMPFinancePdfBank.statement(pages,input);
-   const draft=[...rows,...unresolved.map(row=>({account:input.account,description:'',date:'',...row,amount:null}))]
+   const {rows,warnings,unresolved,reconciliation}=AMPFinancePdfBank.statement(pages,input);
+   const scanned=pages.some(page=>page.scanned);
+   if(scanned)warnings.unshift('Some pages were scanned as images. Compare the recognised figures with the document before saving.');
+   const draft=[...rows.map(row=>{
+     const page=pages.find(page=>page.page===row.source.page);
+     return page?.scanned&&page.lines[(row.source.line||1)-1]?.weakNumbers?{...row,reason:'The scan was uncertain about a number on this line.'}:row;
+    }),...unresolved.map(row=>({account:input.account,description:'',date:'',...row}))]
     .sort((a,b)=>a.source.page-b.source.page||(a.source.line??0)-(b.source.line??0));
    if(!draft.length)throw Error('No reviewable transactions were found. Try your bank’s CSV export.');
    if(draft.length>1000)throw Error('Import a statement with up to 1,000 transaction rows.');
-   modalForm('financeReview',{draft,pdfWarnings:warnings});
+   modalForm('financeReview',{draft,pdfReview:{warnings,reconciliation,fallback:data.pdfFallback}});
   }else{
    if(file.size>2*1024*1024)throw Error('Choose a bank CSV under 2 MB');
    const csv=await file.text();
@@ -548,7 +553,7 @@ async function submitFinanceForm(form,data,modal) {
   if(modal.reading)return toast('Wait for the document to finish loading');
   if(modal.kind==='financeImport'){await prepareFinanceStatement(form,data);return;}
   if(modal.kind==='financeReview'){
-   const entries=modal.pdfWarnings
+   const entries=modal.pdfReview
     ?AMPFinance.reviewPdfRows(modal.draft,data)
     :modal.draft.map((row,i)=>({row,destination:data['destination_'+i]||'skip',category:data['category_'+i]||row.category}));
    const result=AMPFinance.applyStatement(property,financeData(),entries,uid);
@@ -615,6 +620,15 @@ async function readFinanceDocument(input) {
    toast('Reading the payslip PDF on this device…');
    const pages=await AMPFinancePdfReader.read(file);
    extracted=AMPPayslipPDF.parse(pages.flatMap(({page,lines})=>lines.map(line=>({...line,page}))));
+   if(pages.some(page=>page.scanned))extracted.warnings.unshift('Some pages were scanned as images. Check the printed values before saving.');
+   for(const [name,source] of Object.entries(extracted.evidence)){
+    const page=pages.find(item=>item.page===source.page);
+    if(page?.scanned&&page.lines.some(line=>line.weakNumbers&&source.text.includes(line.text))){
+     delete extracted.values[name];
+     delete extracted.evidence[name];
+     extracted.warnings.push('A number was unclear in the scan. Check the fields left blank against the original.');
+    }
+   }
    values=extracted.values;
   }else{
    if(file.size>2*1024*1024)throw Error('Choose a CSV under 2 MB');

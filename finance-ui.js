@@ -55,18 +55,19 @@
     const money=(label,name,required)=>numeric(label,name,poundsValue(name),required);
     const payFields=field('Employer or payroll label','employer',values.employer,'text','required maxlength="100"')+date
       +money('Taxable pay year to date (£)','taxableYtd',true)+money('PAYE Income Tax year to date (£)','payeYtd',true)
-      +money('Pension on this payslip (£, optional)','pension')+field('Tax code (optional)','taxCode',values.taxCode,'text','maxlength="20"')
-      +money('Expected full-year taxable pay (£, optional)','annualPay')+money('Expected full-year PAYE (£, optional)','annualPaye');
+      +money('Pension on this payslip (£, optional)','pension')+field('Tax code (optional)','taxCode',values.taxCode,'text','maxlength="20"');
     const mortgageFields=field('Lender','lender',values.lender,'text','required maxlength="100"')+date
       +money('Statement balance (£)','balance',true)+money('Expected monthly payment (£)','payment',true)
       +numeric('Interest rate (%, optional)','rate',values.rate,false,100)+field('Fixed rate ends (optional)','fixedEnd',values.fixedEnd,'date')
       +field('Tax year starting in (for annual interest)','year',values.year,'text','inputmode="numeric" pattern="[0-9]{4}" maxlength="4"')
       +money('Eligible annual interest from lender (£, optional)','annualInterest');
-    return `<p class="brief-note">${kind==='payslip'?'Confirm your taxable pay and PAYE. Use a consistent payroll label. Include a separate label for each job.':'Use figures from the lender statement. Your existing mortgage projection is kept as entered.'} ${kind==='payslip'?'A digital PDF can fill the labelled fields for your review. For scanned or paper payslips, enter the figures below.':'For PDF or paper statements, enter the figures below.'}</p>
+    return `<p class="brief-note">${kind==='payslip'?'Confirm your taxable pay and PAYE. Use a consistent payroll label. Include a separate label for each job.':'Use figures from the lender statement. Your existing mortgage projection is kept as entered.'} ${kind==='payslip'?'Choose a PDF and AMP will fill the labelled fields it can read.':'For PDF or paper statements, enter the figures below.'}</p>
      <div class="action-area">${button('Download CSV template','financeTemplate',`data-value="${kind}"`)}
      <label class="form-field">${kind==='payslip'?'Load payslip PDF or CSV':'Load figures from CSV'}<input type="file" data-finance-document="${kind}" accept="${kind==='payslip'?'.pdf,application/pdf,':''}.csv,text/csv"></label></div>
      ${kind==='payslip'?'<div data-finance-pdf-review></div>':''}
-     <div class="form-grid">${kind==='payslip'?payFields:mortgageFields}</div>`;
+     <div class="form-grid">${kind==='payslip'?payFields:mortgageFields}</div>
+     ${kind==='payslip'?`<details class="spacer-top" ${values.annualPay!==undefined&&values.annualPay!==''||values.annualPaye!==undefined&&values.annualPaye!==''?'open':''}><summary>Optional full-year estimates</summary>
+       <p class="brief-note">The payslip figures above are used for year-to-date insights.</p><div class="form-grid">${money('Expected full-year taxable pay (£)','annualPay')}${money('Expected full-year PAYE (£)','annualPaye')}</div></details>`:''}`;
   }
 
   function displayDocument(row) {
@@ -131,6 +132,10 @@
        ${projected?line('Estimated additional Income Tax reduction',gbp((result.incomeTax-projected.incomeTax)*100))+line('Estimated net cash cost',gbp((scenario-result.incomeTax+projected.incomeTax)*100)):''}</details>`:''}
      <div class="action-area">${button('Set tax reserve','financeReserve')} ${button('Export accountant CSV','financeAccountant')}</div></section>
      <section class="card finance-card spacer-top"><div class="small-row"><h2>Payslips</h2>${button('Record payslip','financePayslip')}</div>
+        ${payslips.length?`<div class="metric-grid finance-metrics">
+          ${metric('Taxable employment pay to date',payslips.reduce((sum,r)=>sum+r.taxableYtd,0),'Latest confirmed payslip per employment')}
+          ${metric('PAYE Income Tax to date',payslips.reduce((sum,r)=>sum+r.payeYtd,0),'Latest confirmed payslip per employment')}
+        </div>` :''}
         ${payslips.length?payslips.map(r=>`<div class="home-line"><div><strong>${E(r.employer)}</strong><p class="brief-note">${E(r.date)} · ${gbp(r.taxableYtd)} taxable pay to date · ${gbp(r.payeYtd)} PAYE to date</p></div>${button('Edit','financePayslip',`data-value="${E(r.date)}" data-id="${E(r.employer)}"`)}</div>`).join(''):'<p class="brief-note">Record confirmed annual forecasts and year-to-date amounts from your payslips.</p>'}
         <p class="brief-note">Only the latest year-to-date figures per payroll label are used. Pension shown on a payslip is kept as evidence.</p></section>`;
   }
@@ -182,46 +187,60 @@
     </section>`;
   }
 
-  function importReview(property,finance,draft,pdfWarnings=null) {
-    const F=root.AMPFinance,pdf=Array.isArray(pdfWarnings);
+  function bankReviewSummary(pdf,ready,exceptions,duplicates) {
+    const reconciliation=pdf.reconciliation;
+    const totals=reconciliation?`<p class="brief-note">${gbp(reconciliation.creditTotal)} in · ${gbp(reconciliation.debitTotal)} out from extracted rows${reconciliation.canReviewBatch?' · reconciled to the statement':''}</p>`:'';
+    return `<div class="finance-review-summary">
+      <strong>${ready} prefilled · ${exceptions} to check · ${duplicates} previously imported</strong>
+      ${totals}<p class="brief-note">The prefilled entries include their suggested destinations. Open any row to change it before saving.</p>
+      ${pdf.warnings.length?`<ul class="private-caution">${pdf.warnings.map(message=>`<li>${E(message)}</li>`).join('')}</ul>`:''}
+    </div>`;
+  }
+
+  function importReview(property,finance,draft,pdf=null) {
+    const F=root.AMPFinance;
     const saved=new Set(finance.rows.map(F.rowKey));
     const linked=new Set(finance.rows.filter(r=>r.scope==='property').map(r=>String(r.transactionId)));
-    return `<p class="private-caution">Review each row before saving. Skip transfers or transactions you do not want counted. Match an existing property transaction to link it without adding a second copy.</p>
-      ${pdf?`<p class="brief-note">Check amounts, directions, and destinations against the original. Suggested categories need your approval. Rows marked for review need correction or an explicit Skip.</p>
-        ${pdfWarnings.length?`<ul class="private-caution">${pdfWarnings.map(message=>`<li>${E(message)}</li>`).join('')}</ul>`:''}`:
-        `<div class="action-area">${button('Set unreviewed rows to Everyday Spending','financeBulkPersonal')} ${button('Set unreviewed rows to Skip','financeBulkSkip')}</div>`}
-      <div class="finance-import-rows">${draft.map((row,i)=>{
-        const usable=Number.isSafeInteger(row.amount)&&row.amount!==0&&F.validDate(row.date)&&row.description;
-        const duplicate=usable&&saved.has(F.rowKey(row));
-        const matches=usable?F.matchingTransactions(property,row).filter(r=>!linked.has(String(r.id))):[];
-        const choices=[['','Choose where this goes'],['personal','Everyday spending'],...property.properties.map(p=>['property:'+p.id,'Property: '+p.name]),...matches.map(t=>['link:'+t.id,'Match existing: '+(property.properties.find(p=>p.id===t.propertyId)?.name||'Property')+' · '+t.category]),['skip','Skip']];
-        const suggested=pdf&&usable&&!row.reason?F.pdfSuggestion(property,finance,row):{category:row.category,propertyName:''};
-        const category=pdf&&(!usable||row.reason||suggested.category==='Other')?'':suggested.category;
-        const hint=category==='Employment income'
-          ?'Suggested: Everyday spending. Bank deposits are take-home pay and do not set your taxable pay.'
-          :category==='Mortgage payment'
-            ?suggested.propertyName?'Possible property match: '+suggested.propertyName+'. Verify the destination.'
-              :'Mortgage suggested. Choose the property yourself, or keep it under Everyday spending.'
-            :'';
-        const amount=Number.isSafeInteger(row.amount)&&row.amount!==0?Math.abs(row.amount)/100:'';
-        const direction=row.amount>0?'in':row.amount<0?'out':'';
-        const controls=pdf?`<div class="finance-pdf-fields">
+    const groups={ready:[],exceptions:[],duplicates:[]};
+    const rows=draft.map((row,i)=>{
+      const usable=Number.isSafeInteger(row.amount)&&row.amount!==0&&F.validDate(row.date)&&row.description;
+      const duplicate=usable&&saved.has(F.rowKey(row));
+      const matches=usable?F.matchingTransactions(property,row).filter(r=>!linked.has(String(r.id))):[];
+      const choices=[['','Choose where this goes'],['personal','Everyday spending'],...property.properties.map(p=>['property:'+p.id,'Property: '+p.name]),...matches.map(t=>['link:'+t.id,'Match existing: '+(property.properties.find(p=>p.id===t.propertyId)?.name||'Property')+' · '+t.category]),['skip','Skip']];
+      const suggested=pdf?F.pdfPlacement(property,finance,row,pdf.fallback):{category:row.category,destination:''};
+      const category=suggested.category;
+      const destination=pdf&&duplicate&&!row.reason?'skip':suggested.destination;
+      const selectors=`<label class="form-field">Save to<select name="destination_${i}" ${matches.length?'data-finance-match':''} required>${choices.map(([k,l])=>option(k,l,destination)).join('')}</select></label>
+        <label class="form-field">Category<select name="category_${i}">${pdf?option('','Choose a category',category):''}${F.categories.map(c=>option(c,c,category)).join('')}</select></label>`;
+      if(!pdf)return `<div class="finance-import-row"><div><strong>${E(row.description)}</strong><p class="brief-note">${E(row.date)} · ${gbp(row.amount)}</p></div>${duplicate?'<span class="tag gray">Already imported</span>':selectors}</div>`;
+      const absolute=Number.isSafeInteger(row.amount)&&row.amount!==0?Math.abs(row.amount):row.magnitude;
+      const amount=Number.isSafeInteger(absolute)&&absolute>0?absolute/100:'';
+      const direction=row.amount>0?'in':row.amount<0?'out':'';
+      const group=destination==='skip'?'duplicates':destination&&category?'ready':'exceptions';
+      const status=group==='duplicates'?'Previously imported':choices.find(([k])=>k===destination)?.[1]||'Needs review';
+      const source=`<div class="finance-source"><strong>PDF row ${i+1} · Page ${E(row.source?.page||'—')}</strong>
+         <p class="brief-note">${E(row.source?.text||'')}</p>
+         ${row.reason?`<p class="item-meta">${E(row.reason)}</p>`:''}
+         ${suggested.reason?`<p class="item-meta">${E(suggested.reason)}</p>`:''}
+         ${category==='Employment income'?'<p class="item-meta">A bank deposit stays in Everyday spending. Taxable pay comes from the payslip.</p>':''}</div>`;
+      groups[group].push(`<details class="finance-pdf-row" ${group==='exceptions'?'open':''}>
+        <summary><span><strong>${E(row.description||'Unidentified transaction')}</strong><small>${E(row.date||'Date needs review')} · ${E(status)}${category?' · '+E(category):''}</small></span>
+          <b>${amount===''?'Amount needs review':direction?gbp(row.amount):gbp(absolute)+' · check direction'}</b></summary>
+        <div class="finance-import-row finance-import-pdf">${source}
+        <div class="finance-pdf-fields">
           ${field('Date','date_'+i,row.date,'date')}
           ${field('Description','description_'+i,row.description,'text','maxlength="180"')}
           ${numeric('Amount (£)','amount_'+i,amount)}
           <label class="form-field">Direction<select name="direction_${i}">${[['','Check direction'],['in','Money in'],['out','Money out']].map(([k,l])=>option(k,l,direction)).join('')}</select></label>
-        </div>`:'';
-        const source=pdf?`<div class="finance-source">
-          <strong>PDF row ${i+1} · Page ${E(row.source?.page||'—')}</strong>
-          <p class="brief-note">${E(row.source?.text||'')}</p>
-          ${row.reason?`<p class="item-meta">Check: ${E(row.reason)}</p>`:''}
-          ${duplicate?'<span class="tag gray">Already imported if unchanged</span>':''}
-          ${hint?`<p class="item-meta">${E(hint)}</p>`:''}
-        </div>`:`<div><strong>${E(row.description)}</strong><p class="brief-note">${E(row.date)} · ${gbp(row.amount)}</p></div>`;
-        return `<div class="finance-import-row${pdf?' finance-import-pdf':''}">${source}${controls}${duplicate&&!pdf?'<span class="tag gray">Already imported</span>':`<label class="form-field">Save to<select name="destination_${i}" ${matches.length?'data-finance-match':''} required>${choices.map(([k,l])=>option(k,l,pdf&&duplicate?'skip':'')).join('')}</select></label>
-        <label class="form-field">Category<select name="category_${i}">${pdf?option('','Choose a category',category):''}${F.categories.map(c=>option(c,c,category)).join('')}</select></label>`}</div>`;
-      }).join('')}</div>
-      ${pdf?'<label class="tax-check spacer-top"><input type="checkbox" name="pdfChecked" required><span>I checked the PDF rows and destinations, including any skipped rows.</span></label>':''}`;
+        </div>${selectors}</div></details>`);
+      return '';
+    });
+    if(!pdf)return `<p class="private-caution">Review where each row belongs before saving. Skip transfers or match an existing property transaction to avoid another copy.</p>
+      <div class="action-area">${button('Set unreviewed rows to Everyday Spending','financeBulkPersonal')} ${button('Set unreviewed rows to Skip','financeBulkSkip')}</div>
+      <div class="finance-import-rows">${rows.join('')}</div>`;
+    return `${bankReviewSummary(pdf,groups.ready.length,groups.exceptions.length,groups.duplicates.length)}
+      <div class="finance-import-rows">${groups.exceptions.join('')}${groups.ready.join('')}${groups.duplicates.join('')}</div>
+      <label class="tax-check spacer-top"><input type="checkbox" name="pdfChecked" required><span>I checked the amounts and destinations against my statement.</span></label>`;
   }
 
   root.AMPFinanceUI = {render,documentForm,displayDocument,mortgagePanel,importReview,payslipEvidence,annualForecast};

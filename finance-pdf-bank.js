@@ -7,7 +7,8 @@
   const monthNames = ['jan','feb','mar','apr','may','jun','jul','aug','sep','oct','nov','dec'];
   const monthPart = '(?:Jan(?:uary)?|Feb(?:ruary)?|Mar(?:ch)?|Apr(?:il)?|May|Jun(?:e)?|Jul(?:y)?|Aug(?:ust)?|Sep(?:t(?:ember)?)?|Oct(?:ober)?|Nov(?:ember)?|Dec(?:ember)?)';
   const datePart = '(?:\\d{4}-\\d{2}-\\d{2}|\\d{1,2}[./-]\\d{1,2}[./-]\\d{2,4}|\\d{1,2}\\s+'+monthPart+'\\.?(?:[ ,]+(?:\\d{4}|\\d{2}))?)';
-  const startsDate = new RegExp('^('+datePart+')(?=\\s|$)','i');
+  const weekday = '(?:Mon(?:day)?|Tue(?:sday)?|Wed(?:nesday)?|Thu(?:rsday)?|Fri(?:day)?|Sat(?:urday)?|Sun(?:day)?)[.,]?\\s+';
+  const startsDate = new RegExp('^((?:'+weekday+')?'+datePart+')(?=\\s|$)','i');
   const anyDate = new RegExp('\\b'+datePart+'\\b','gi');
   const moneyPart = '(?:[+-]\\s*)?(?:\\(\\s*)?(?:£\\s*)?(?:[+-]\\s*)?(?:\\d{1,3}(?:,\\d{3})+|\\d+)\\.\\d{2}(?:\\s*\\))?(?:\\s*(?:CR|DR))?';
   const entireMoney = new RegExp('^'+moneyPart+'$','i');
@@ -15,6 +16,10 @@
     .map(match=>({text:match[1],index:match.index+match[0].indexOf(match[1])}));
   const marker = /^(?:(?:opening|starting|closing|ending|previous|running|new)\s+balance|balance\s+(?:brought|carried)\s+forward|brought\s+forward|carried\s+forward)\b/i;
   const total = /^(?:totals?\b|statement summary\b|(?:total\s+)?money\s+(?:in|out)\b)/i;
+  const subtotalLabels = {
+    credit:/^(?:total\s+)?(?:money\s+in|paid\s+in|payments\s+in|credits|deposits)\b/i,
+    debit:/^(?:total\s+)?(?:money\s+out|paid\s+out|payments\s+out|debits|withdrawals|outgoings)\b/i
+  };
   const currency = /(?:[€$]|\b(?:EUR|USD|AUD|CAD|CHF|JPY)\b)/i;
   const keywords = {
     debit:/\b(?:money\s*out|paid\s*out|debit(?:s|\s+amount)?|withdrawals?|payments\s+out)\b/gi,
@@ -24,7 +29,7 @@
   };
 
   function dateFor(raw, order, period) {
-    const value = raw.trim();
+    const value = raw.trim().replace(new RegExp('^'+weekday,'i'),'');
     if (F.validDate(value)) return value;
     const date = value.match(/^(\d{1,2})[./-](\d{1,2})[./-](\d{4}|\d{2})$/);
     const named = value.match(new RegExp('^(\\d{1,2})\\s+('+monthPart+')\\.?(?:[ ,]+(\\d{4}|\\d{2}))?$','i'));
@@ -49,8 +54,16 @@
     const candidates=new Map();
     for(const {text} of lines){
       if(!/\b(?:statement period|statement dates|period from|period|from|to)\b|\s[-–—]\s/i.test(text))continue;
-      const dates=[...text.matchAll(anyDate)].map(m=>dateFor(m[0],order,null));
-      if(dates.length!==2||!dates[0]||!dates[1]||dates[0]>dates[1])continue;
+      const printed=[...text.matchAll(anyDate)].map(m=>m[0]);
+      if(printed.length!==2)continue;
+      const dates=printed.map(date=>dateFor(date,order,null));
+      const day=86400000;
+      if(dates[0]===null&&dates[1]!==null){
+        dates[0]=dateFor(printed[0],order,[new Date(Date.parse(dates[1])-62*day).toISOString().slice(0,10),dates[1]]);
+      }else if(dates[1]===null&&dates[0]!==null){
+        dates[1]=dateFor(printed[1],order,[dates[0],new Date(Date.parse(dates[0])+62*day).toISOString().slice(0,10)]);
+      }
+      if(!dates[0]||!dates[1]||dates[0]>dates[1])continue;
       const days=(Date.parse(dates[1])-Date.parse(dates[0]))/86400000;
       if(days<=370)candidates.set(dates.join('/'),dates);
     }
@@ -62,7 +75,7 @@
       const items=typeof line==='string'?[]:(line.items||[]).filter(item=>typeof item.text==='string'&&Number.isFinite(item.x))
         .map(item=>({...item,text:item.text.trim(),width:Number.isFinite(item.width)?item.width:0})).filter(item=>item.text).sort((a,b)=>a.x-b.x);
       const text=(typeof line==='string'?line:line.text||items.map(item=>item.text).join(' ')).replace(/[\u00a0\u202f]/g,' ').replace(/−/g,'-').trim();
-      return {page:page.page??index+1,line:lineIndex+1,text,items};
+      return {page:page.page??index+1,line:lineIndex+1,text,items,y:items[0]?.y};
     })).filter(line=>line.text);
   }
 
@@ -76,7 +89,7 @@
       return {from,to:offset-1,item};
     });
     const raw=spans.length?spans.map(span=>span.item.text).join(' '):line.text;
-    const columns={};
+    const columns={}, order=[];
     for(const [role,pattern] of Object.entries(keywords)){
       const matches=[...raw.matchAll(pattern)];
       if(matches.length!==1)continue;
@@ -85,10 +98,13 @@
       if(role==='amount'&&/\b(?:debit|credit)\s*$/i.test(raw.slice(0,match.index)))continue;
       const hits=spans.filter(span=>span.from<match.index+match[0].length&&span.to>match.index);
       columns[role]=hits.length?(hits[0].item.x+hits.at(-1).item.x+hits.at(-1).item.width)/2:null;
+      order.push({role,index:match.index});
     }
     if(!['debit','credit','amount'].some(role=>Object.hasOwn(columns,role)))return null;
     if(Object.hasOwn(columns,'amount')&&(Object.hasOwn(columns,'debit')||Object.hasOwn(columns,'credit')))return null;
-    return columns;
+    const narrative=raw.match(/\b(?:description|details|narrative|particulars|counterparty|payee|merchant)\b/i);
+    const descriptionX=narrative&&spans.find(span=>span.to>narrative.index)?.item.x;
+    return {columns,order:order.sort((a,b)=>a.index-b.index).map(hit=>hit.role),descriptionX};
   }
 
   function amountFor(raw) {
@@ -124,22 +140,27 @@
     return Object.keys(values).length?values:null;
   }
 
-  function takeValues(line, columns, afterDate, candidates) {
-    const positions=columns&&alignedValues(line,columns);
-    if(positions)return positions;
+  function takeValues(line, layout, afterDate, candidates) {
+    const positions=alignedValues(line,layout.columns);
+    if(positions&&Object.keys(positions).some(role=>role!=='balance'))return positions;
     const ended=candidates.at(-1);
     if(!ended||ended.index+ended.text.length!==afterDate.length)throw Error('Could not identify the end of the transaction line');
-    if(!columns)throw Error('Transaction columns were not recognised');
-    const hasBalance=Object.hasOwn(columns,'balance');
-    if(candidates.length!==(hasBalance?2:1))throw Error('Could not distinguish the payment amount from other numbers');
-    const parsed=amountFor(candidates[0].text);
-    const values={amount:{...parsed,print:candidates[0].text}};
-    if(hasBalance)values.balance={...amountFor(ended.text),print:ended.text};
-    if(!hasBalance&&!parsed.explicit){
-      const debit=Object.hasOwn(columns,'debit');
-      const credit=Object.hasOwn(columns,'credit');
-      if(debit!==credit) {values[debit?'debit':'credit']=values.amount;delete values.amount;}
+    const {columns,order}=layout;
+    const printedMoney=item=>({...amountFor(item.text),print:item.text});
+    // When each heading has a value, their printed order is enough even if
+    // PDF.js combined two numeric cells into one text item.
+    if(candidates.length===order.length&&order.length>1){
+      return Object.fromEntries(order.map((role,index)=>[role,printedMoney(candidates[index])]));
     }
+    const hasBalance=order.at(-1)==='balance';
+    if(candidates.length!==(hasBalance?2:1))throw Error('Could not distinguish the payment amount from other numbers');
+    const parsed=printedMoney(candidates[0]);
+    const debit=Object.hasOwn(columns,'debit');
+    const credit=Object.hasOwn(columns,'credit');
+    const role=debit!==credit&&!parsed.explicit?(debit?'debit':'credit'):'amount';
+    const values={[role]:parsed};
+    if(hasBalance)values.balance=printedMoney(ended);
+    if(positions?.balance&&positions.balance.pence!==values.balance?.pence)throw Error('The running balance could not be placed confidently');
     return values;
   }
 
@@ -169,7 +190,44 @@
 
   const sourceFor=line=>({page:line.page,line:line.line,text:line.text.slice(0,500)});
 
-  function candidate(line, rawDate, date, columns) {
+  const near=(line,next)=>next&&line.page===next.page&&Number.isFinite(line.y)&&Number.isFinite(next.y)
+    &&next.y>line.y&&next.y-line.y<=18;
+  const hasAmount=values=>values&&Object.keys(values).some(role=>role!=='balance');
+  const centre=item=>item.x+item.width/2;
+
+  function stackedHeader(line,next) {
+    if(!near(line,next)||!(/\bdate\b/i.test(line.text))||startsDate.test(next.text)||tokens(next.text).length)return null;
+    const upper=line.items.map(item=>({...item}));
+    let matched=0;
+    for(const lower of next.items){
+      if(!/^(?:in|out)\b/i.test(lower.text))continue;
+      const candidates=upper.filter(item=>/^(?:paid|money|payments)$/i.test(item.text))
+        .map(item=>({item,distance:Math.abs(centre(item)-centre(lower))})).sort((a,b)=>a.distance-b.distance);
+      if(!candidates.length||candidates[0].distance>16||candidates[1]&&candidates[1].distance-candidates[0].distance<4)continue;
+      const {item}=candidates[0];
+      item.text+=' '+lower.text;
+      matched++;
+    }
+    if(!matched)return null;
+    return header({items:upper,text:upper.map(item=>item.text).join(' ')});
+  }
+
+  function numericContinuation(line,next,layout) {
+    if(!layout||!near(line,next)||startsDate.test(next.text)||!tokens(next.text).length)return false;
+    if(next.items.some(item=>!entireMoney.test(item.text.replace(/−/g,'-'))&&!/^(?:£|\+|-|−|CR|DR)$/i.test(item.text)))return false;
+    try{return hasAmount(alignedValues(next,layout.columns));}
+    catch{return false;}
+  }
+
+  function narrativeContinuation(line,next,layout) {
+    if(!Number.isFinite(layout?.descriptionX)||!near(line,next)||startsDate.test(next.text)||tokens(next.text).length
+      ||marker.test(next.text)||total.test(next.text)||/^(?:page\s+\d|continued|account\s+(?:number|summary)|sort\s+code)\b/i.test(next.text))return false;
+    const left=next.items[0]?.x;
+    const numericStart=Math.min(...Object.values(layout.columns).filter(Number.isFinite))-24;
+    return left>=layout.descriptionX-9&&next.items.every(item=>item.x+item.width<numericStart)&&/[a-z]/i.test(next.text);
+  }
+
+  function candidate(line, rawDate, date, layout) {
     const source=sourceFor(line);
     const remainder=rawDate?line.text.slice(rawDate.length).trim():line.text;
     const printed=tokens(remainder);
@@ -182,10 +240,9 @@
         if(printed.length!==1)return {boundary:true,source};
         return {boundary:true,source,balanceKind,balance:amountFor(printed[0].text).pence};
       }
-      if(!date)throw Error('The full transaction date could not be established');
       if(currency.test(remainder))throw Error('A non-GBP currency appears in this transaction');
-      if(!columns)throw Error('Transaction columns were not recognised');
-      const values=takeValues(line,columns,remainder,printed);
+      if(!layout)throw Error('Transaction columns were not recognised');
+      const values=takeValues(line,layout,remainder,printed);
       result.balance=values.balance?.pence;
       result.description=descriptionFor(remainder,values,printed);
       const entries=['debit','credit','amount'].filter(role=>values[role]&&values[role].pence!==0);
@@ -196,6 +253,7 @@
       if(role==='debit')result.amount=-result.magnitude;
       else if(role==='credit')result.amount=result.magnitude;
       else if(value.explicit)result.amount=value.pence;
+      if(!date)throw Error('The full transaction date could not be established');
     }catch(error){
       if(summary)return {boundary:true,source};
       result.reason=error.message;
@@ -204,6 +262,9 @@
   }
 
   function verifyBalances(entries) {
+    const onlyTransaction=entries.filter(entry=>!entry.boundary).length===1;
+    const openingBalances=new Set(entries.filter(entry=>entry.balanceKind==='opening').map(entry=>entry.balance));
+    const standaloneOpening=onlyTransaction&&openingBalances.size===1?[...openingBalances][0]:null;
     const dated=entries.filter(e=>e.date&&!e.boundary);
     let ascending=false, descending=false;
     for(let index=1;index<dated.length;index++){
@@ -216,8 +277,11 @@
     // before interpreting any unsigned amount by its running balance.
     const strategies=ascending?[-1]:descending?[1]:[-1,1];
     const alternatives=strategies.map(step=>entries.map((entry,i)=>{
+      if(entry.boundary||entry.reason||entry.balance===undefined)return null;
+      if(standaloneOpening!==null)return entry.balance-standaloneOpening;
       const prior=entries[i+step];
-      if(entry.boundary||entry.reason||entry.balance===undefined||prior?.balance===undefined||prior.reason)return null;
+      if(prior?.balance===undefined||prior.reason)return null;
+      if(prior.balanceKind==='closing')return null;
       return entry.balance-prior.balance;
     }));
     const mismatch=(entry,difference)=>difference!==null&&(Math.abs(difference)!==entry.magnitude||entry.amount!==undefined&&entry.amount!==difference);
@@ -241,6 +305,7 @@
         mismatches++;
       }else{
         entry.amount=delta;
+        entry.verified=true;
         checks++;
       }
     }
@@ -254,8 +319,9 @@
       if(entry.boundary)continue;
       const reason=entry.reason||(!entry.amount?'Could not tell whether the amount was paid in or paid out':null);
       if(reason){
-        const {source,date,description,amount}=entry;
-        unresolved.push({source,reason,...(date?{date}:{}),...(description?{description}:{}),...(amount!==undefined?{amount}:{})});
+        const {source,date,description,amount,magnitude}=entry;
+        unresolved.push({source,reason,...(date?{date}:{}),...(description?{description}:{}),...(amount!==undefined?{amount}:{}),
+          ...(magnitude>0?{magnitude}:{})});
         continue;
       }
       const {source,date,description,amount}=entry;
@@ -264,19 +330,54 @@
       const key=F.rowKey(converted);
       const occurrence=(occurrences.get(key)||0)+1;
       occurrences.set(key,occurrence);
-      rows.push({...converted,occurrence,source});
+      rows.push({...converted,occurrence,source,verified:entry.verified===true});
     }
     return {rows,unresolved};
   }
 
-  function checkStatementTotal(entries,rows,unresolved,warnings) {
-    const opening=entries.filter(entry=>entry.balanceKind==='opening');
-    const closing=entries.filter(entry=>entry.balanceKind==='closing');
-    if(opening.length!==1||closing.length!==1||!rows.length||unresolved.length)return;
-    const total=rows.reduce((sum,row)=>sum+row.amount,0);
-    if(total!==closing[0].balance-opening[0].balance){
+  function printedSubtotal(line, totals) {
+    const role=Object.keys(subtotalLabels).find(key=>subtotalLabels[key].test(line.text));
+    if(!role)return false;
+    const printed=tokens(line.text);
+    try{
+      if(printed.length===1)totals[role].add(Math.abs(amountFor(printed[0].text).pence));
+    }catch{/* An invalid printed subtotal cannot verify the extracted rows. */}
+    return true;
+  }
+
+  function resolveFromPrintedTotals(entries,printedCredits,printedDebits){
+    if(printedCredits===null||printedDebits===null)return;
+    const transactions=entries.filter(entry=>!entry.boundary);
+    if(transactions.some(entry=>entry.reason))return;
+    const ambiguous=transactions.filter(entry=>entry.amount===undefined);
+    if(ambiguous.length!==1||!ambiguous[0].magnitude)return;
+    const credits=printedCredits-transactions.reduce((sum,entry)=>sum+Math.max(0,entry.amount??0),0);
+    const debits=printedDebits+transactions.reduce((sum,entry)=>sum+Math.min(0,entry.amount??0),0);
+    const entry=ambiguous[0];
+    if(credits===entry.magnitude&&debits===0)entry.amount=entry.magnitude;
+    else if(debits===entry.magnitude&&credits===0)entry.amount=-entry.magnitude;
+  }
+
+  function reconcileStatement(entries,rows,unresolved,verification,printedCredits,printedDebits,warnings) {
+    const onlyBalance=kind=>{
+      const values=new Set(entries.filter(entry=>entry.balanceKind===kind).map(entry=>entry.balance));
+      return values.size===1?[...values][0]:null;
+    };
+    const openingBalance=onlyBalance('opening'), closingBalance=onlyBalance('closing');
+    const creditTotal=rows.reduce((sum,row)=>sum+Math.max(0,row.amount),0);
+    const debitTotal=rows.reduce((sum,row)=>sum-Math.min(0,row.amount),0);
+    const netTotal=creditTotal-debitTotal;
+    const verifiedRows=rows.filter(row=>row.verified).length;
+    const canCheck=rows.length>0&&!unresolved.length;
+    const openingClosingMatch=canCheck&&openingBalance!==null&&closingBalance!==null?netTotal===closingBalance-openingBalance:null;
+    const printedTotalsMatch=canCheck&&printedCredits!==null&&printedDebits!==null?creditTotal===printedCredits&&debitTotal===printedDebits:null;
+    if(openingClosingMatch===false){
       warnings.push('Extracted transactions do not add up to the difference between the printed opening and closing balances. Compare the review to the whole statement before saving.');
     }
+    if(printedTotalsMatch===false)warnings.push('Extracted transactions do not match the printed money-in and money-out totals.');
+    return {verifiedRows,checkedRows:verification.checks+verification.mismatches,totalRows:rows.length+unresolved.length,
+      openingBalance,closingBalance,creditTotal,debitTotal,netTotal,openingClosingMatch,printedCredits,printedDebits,printedTotalsMatch,
+      canReviewBatch:canCheck&&!warnings.length&&(verifiedRows===rows.length||printedTotalsMatch===true)};
   }
 
   function statement(pages,{account,order='dmy'}) {
@@ -290,52 +391,74 @@
     }
     const period=statementPeriod(lines,order);
     const entries=[];
-    let columns=null, lastDate=null, currentPage=null, sawHeader=false;
-    for(const line of lines){
+    const totals={credit:new Set(),debit:new Set()};
+    let layout=null, lastDate=null, currentPage=null, sawHeader=false;
+    for(let index=0;index<lines.length;index++){
+      let line=lines[index];
       if(line.page!==currentPage){currentPage=line.page;lastDate=null;}
-      const parsedHeader=header(line);
+      const stacked=stackedHeader(line,lines[index+1]);
+      const parsedHeader=stacked||header(line);
       if(parsedHeader){
-        if(currency.test(line.text))throw Error('Only GBP bank statements are supported');
-        columns=parsedHeader;sawHeader=true;lastDate=null;continue;
+        if(currency.test(line.text)||stacked&&currency.test(lines[index+1].text))throw Error('Only GBP bank statements are supported');
+        if(stacked)index++;
+        layout=parsedHeader;sawHeader=true;lastDate=null;continue;
       }
-      if(total.test(line.text)){lastDate=null;continue;}
+      if(printedSubtotal(line,totals)||total.test(line.text)){lastDate=null;continue;}
       const rawDate=line.text.match(startsDate)?.[1];
+      if(rawDate&&rawDate!==line.text&&!tokens(line.text).length&&numericContinuation(line,lines[index+1],layout)){
+        const continuation=lines[++index];
+        line={...line,y:continuation.y,text:line.text+' '+continuation.text,items:[...line.items,...continuation.items]};
+      }
       const numberLine=tokens(line.text).length>0;
       if(!numberLine){
         // Some banks print the date alone above a group of transactions.
-        if(rawDate===line.text&&columns)lastDate=dateFor(rawDate,order,period);
-        else if(rawDate&&columns){
+        if(rawDate===line.text&&layout)lastDate=dateFor(rawDate,order,period);
+        else if(rawDate&&layout){
           lastDate=null;
           entries.push({source:sourceFor(line),date:dateFor(rawDate,order,period),reason:'A dated line has no readable transaction amount'});
         }
         continue;
       }
       if(!rawDate&&!marker.test(line.text)){
-        if(!columns)continue;
+        if(!layout)continue;
         // Undated entries need numeric column evidence. Without a previous
         // date on this page, leave the date for explicit review.
         let aligned;
-        try{aligned=alignedValues(line,columns);}
+        try{aligned=alignedValues(line,layout.columns);}
         catch(error){entries.push({source:sourceFor(line),date:lastDate,reason:error.message});continue;}
-        if(!aligned||!Object.keys(aligned).some(role=>role!=='balance'))continue;
+        if(!hasAmount(aligned))continue;
       }
       const date=rawDate?dateFor(rawDate,order,period):lastDate;
       if(rawDate)lastDate=date;
-      const evaluated=candidate(line,rawDate,date,columns);
+      const evaluated=candidate(line,rawDate,date,layout);
+      if(!evaluated.boundary&&evaluated.description){
+        let previous=line;
+        for(let count=0;count<3&&narrativeContinuation(previous,lines[index+1],layout);count++){
+          const continuation=lines[index+1];
+          if(evaluated.description.length+continuation.text.length+1>180)break;
+          index++;
+          evaluated.description+=' '+continuation.text;
+          evaluated.source.text=(evaluated.source.text+'\n'+continuation.text).slice(0,500);
+          previous=continuation;
+        }
+      }
       entries.push(evaluated);
       if(evaluated.boundary)lastDate=null;
     }
     const verification=verifyBalances(entries);
+    const onlyValue=set=>set.size===1?[...set][0]:null;
+    const printedCredits=onlyValue(totals.credit),printedDebits=onlyValue(totals.debit);
+    resolveFromPrintedTotals(entries,printedCredits,printedDebits);
     const {rows,unresolved}=rowsFor(entries,account.trim());
     if(!rows.length&&!unresolved.length)throw Error('No transaction table could be read from this PDF. Try the bank’s CSV export');
     const warnings=[];
     if(!sawHeader)warnings.push('No recognised bank transaction header. No rows were imported automatically.');
-    if(!verification.checks)warnings.push('No transaction was verified against consecutive running balances. Compare every amount with the statement.');
     if(verification.unsorted)warnings.push('The statement order could not be established. Running balances were not used to infer amounts.');
     if(verification.mismatches)warnings.push('Some printed running balances do not reconcile. Resolve those rows before saving.');
     if(unresolved.length)warnings.push(unresolved.length+' candidate transaction'+(unresolved.length===1?' needs':'s need')+' manual review.');
-    checkStatementTotal(entries,rows,unresolved,warnings);
-    return {rows,warnings,unresolved};
+    const reconciliation=reconcileStatement(entries,rows,unresolved,verification,printedCredits,printedDebits,warnings);
+    if(!verification.checks&&reconciliation.printedTotalsMatch!==true)warnings.push('No transaction was verified against consecutive running balances. Compare every amount with the statement.');
+    return {rows,warnings,unresolved,reconciliation};
   }
 
   return {statement};

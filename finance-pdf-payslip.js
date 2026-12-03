@@ -8,8 +8,8 @@
   const ytd = String.raw`(?:tax\s+)?year[ -]+to[ -]+date|y\.?\s*t\.?\s*d\.?|to[ -]+date|this tax year`;
   const current = String.raw`this (?:pay period|period|month|week|pay)|current (?:pay period|period|month|week)|period total`;
   const qualifier = expression => String.raw`(?:\(\s*(?:${expression})\s*\)|(?:${expression}))`;
-  const taxable = String.raw`taxable (?:gross pay|gross|pay|earnings)|gross (?:pay )?for (?:income )?tax|pay (?:subject to|for) (?:income )?tax`;
-  const paye = String.raw`p\.?a\.?y\.?e\.?(?:\s+(?:income )?tax)?|income tax(?:\s*\(paye\)|\s+(?:paid|deducted))?|tax (?:paid|deducted)|tax`;
+  const taxable = String.raw`(?:total )?taxable (?:gross pay|gross|pay|earnings|income)|gross taxable pay|gross (?:pay )?for (?:income )?tax|pay (?:subject to|for) (?:income )?tax`;
+  const paye = String.raw`p\.?a\.?y\.?e\.?(?:\s+(?:income )?tax)?(?:\s+(?:paid|deducted))?|income tax(?:\s*\(paye\)|\s+(?:paid|deducted))?|tax (?:paid|deducted)|tax`;
   const employeePension = String.raw`(?:employee|your|ee) pension(?: (?:contributions?|deduction))?|pension(?: contributions?)?\s*\((?:employee|ee)\)`;
   const amount = String.raw`(?:£\s*|GBP\s+)?\+?(?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d{1,2})?(?:\s*GBP)?`;
   const oneAmount = new RegExp(`^${amount}$`, 'i');
@@ -26,8 +26,9 @@
   const required = ['employer','date','taxableYtd','payeYtd'];
   const clean = value => value.normalize('NFKC').replace(/\s+/g,' ').trim();
   const valueAfter = expression => new RegExp(`^(?:${expression})(?=$|\\s|[:=])\\s*(?:[:=]\\s*)?(.*)$`, 'i');
+  const units = String.raw`(?:\s*\((?:£|GBP)\))?`;
   const withQualifier = (label, span) => valueAfter(
-    `${qualifier(span)}\\s+(?:${label})|(?:${label})\\s+${qualifier(span)}`
+    `(?:${qualifier(span)}\\s+(?:${label})|(?:${label})\\s+${qualifier(span)})${units}`
   );
   const identifiers = [
     ['employer', /^(?:(?:employer name|company name|payroll employer)(?=$|\s|[:=])\s*[:=]?\s*|employer(?:\s*[:=]\s*|$))(.*)$/i],
@@ -56,6 +57,7 @@
     new RegExp(`^(?:(?:description|item|details)\\s+)?${qualifier(current)}\\s+${qualifier(ytd)}$`, 'i'),
     new RegExp(`^(?:(?:description|item|details)\\s+)?${qualifier(ytd)}\\s+${qualifier(current)}$`, 'i')
   ];
+  const sideHeading = /^(?:(?:this|current) (?:period|month) )?(?:payments|earnings|deductions|pay and allowances)$/i;
 
   function isoDate(value) {
     const numeric = value.match(/^(\d{1,2})[./-](\d{1,2})[./-](\d{4})$/);
@@ -87,27 +89,53 @@
     return Number.isFinite(pounds) && pounds>=0 && pounds<=1e9 ? pounds.toFixed(2) : '';
   }
 
-  function spaceColumns(line) {
+  function positionedColumns(line) {
     if (!Array.isArray(line.items)||!line.items.length||line.items.some(item=>!item||typeof item.text!=='string'
-      ||!Number.isFinite(item.x)||!Number.isFinite(item.width)||item.width<0)) return line.text;
+      ||!Number.isFinite(item.x)||!Number.isFinite(item.width)||item.width<0)) return [];
     const items=line.items.slice().sort((a,b)=>a.x-b.x);
-    let text='', end=null;
+    const columns=[];
     for (const item of items) {
-      const gap=end===null?0:item.x-end;
-      if (gap>8) text=text.trimEnd()+'  '+item.text.trimStart();
+      const previous=columns.at(-1);
+      const gap=previous?item.x-previous.right:Infinity;
+      if (gap>8) columns.push({text:item.text,x:item.x,right:item.x+item.width,y:item.y});
       else {
-        if (gap>1&&!/\s$/.test(text)&&!/^\s/.test(item.text)) text+=' ';
-        text+=item.text;
+        if (gap>1&&!/\s$/.test(previous.text)&&!/^\s/.test(item.text)) previous.text+=' ';
+        previous.text+=item.text;
+        previous.right=Math.max(previous.right,item.x+item.width);
       }
-      end=item.x+item.width;
     }
-    return text;
+    return columns.map(part=>({...part,text:part.text.trim()})).filter(part=>part.text);
+  }
+
+  function panelBounds(columns) {
+    const headings=columns.filter(column=>singleYtdHeader.test(clean(column.text))||sideHeading.test(clean(column.text)));
+    const totals=headings.filter(column=>singleYtdHeader.test(clean(column.text)));
+    if(totals.length!==1||headings.length<2)return null;
+    const header=totals[0];
+    if(!Number.isFinite(header.y))return null;
+    const right=headings[headings.indexOf(header)+1]?.x??Infinity;
+    return {text:header.text,left:header.x-3,right:right-3,lastY:header.y};
+  }
+
+  function tableAmountsBelow(line,columns,next) {
+    if(next?.page!==line.page)return [];
+    const below=positionedColumns(next);
+    return columns.flatMap((label,index)=>{
+      const match=fixedPeriodLabels.find(([,pattern])=>clean(label.text).match(pattern)?.[1]==='');
+      if(!match||!Number.isFinite(label.y))return [];
+      const right=Math.min((columns[index+1]?.x??Infinity)-3,label.right+16);
+      const inColumn=below.filter(column=>column.x>=label.x-3&&column.right<=right
+        &&column.y>label.y&&column.y-label.y<=24);
+      const raw=inColumn.length===1?clean(inColumn[0].text):'';
+      if(!fieldValue(match[0],raw))return [];
+      return [{field:match[0],raw,source:{page:line.page,text:label.text+' · '+raw}}];
+    });
   }
 
   function parse(lines) {
     const values = {}, evidence = {}, warnings = [];
     const candidates = new Map(), unreadable = new Set();
-    let table, previousPage;
+    let table, panel, previousPage;
 
     function collect(field, source, raw) {
       if (!raw) return;
@@ -121,24 +149,43 @@
       else variants.set(identity,{value,source,count:1});
     }
 
-    for (const line of lines) {
+    for (const [index,line] of lines.entries()) {
       if (!Number.isInteger(line?.page) || line.page<1 || typeof line.text!=='string') continue;
-      if (line.page!==previousPage) table=null;
+      if (line.page!==previousPage) table=panel=null;
       previousPage=line.page;
       const source = {page:line.page,text:line.text};
-      const spaced = spaceColumns(line);
+      const columns = positionedColumns(line);
+      const spaced = columns.length?columns.map(column=>column.text).join('  '):line.text;
       const row = clean(spaced);
       if (!row) continue;
-      if (pairedHeaders[0].test(row)) { table='current-ytd'; continue; }
-      if (pairedHeaders[1].test(row)) { table='ytd-current'; continue; }
-      if (singleYtdHeader.test(row)) { table='ytd'; continue; }
-      if (singleCurrentHeader.test(row)) { table='current'; continue; }
+      const identifiedPanel=panelBounds(columns);
+      if(identifiedPanel){panel=identifiedPanel;table=null;continue;}
+      if (pairedHeaders[0].test(row)) { table='current-ytd'; panel=null; continue; }
+      if (pairedHeaders[1].test(row)) { table='ytd-current'; panel=null; continue; }
+      if (singleYtdHeader.test(row)) { table='ytd'; panel=null; continue; }
+      if (singleCurrentHeader.test(row)) { table='current'; panel=null; continue; }
+
+      for (const match of tableAmountsBelow(line,columns,lines[index+1])) collect(match.field,match.source,match.raw);
+      if(panel){
+        const rowY=columns[0]?.y;
+        if(!Number.isFinite(rowY)||rowY-panel.lastY>28)panel=null;
+      }
+      if(panel){
+        const text=clean(columns.filter(column=>column.x>=panel.left&&column.right<=panel.right).map(column=>column.text).join(' '));
+        const match=tableLabels.find(([,pattern])=>pattern.test(text));
+        if(match&&match[0]!=='pension'&&!fixedPeriodLabels.some(([,pattern])=>pattern.test(text))){
+          collect(match[0],{page:line.page,text:panel.text+' · '+text},text.match(match[1])[1]);
+        }
+        if(match||unrelatedTableRows.test(text))panel.lastY=columns[0].y;
+        else if(text)panel=null;
+      }
 
       // Some documents put multiple separately labelled fields on one line.
       // Keep money columns together when a whitespace gap is followed by a value.
       const chunks = [];
       for (const part of spaced.trim().split(/\t+| {2,}/).map(clean)) {
-        if (!chunks.length || explicitLabels.some(([,label])=>label.test(part)) || otherFields.test(part)) chunks.push(part);
+        if (!chunks.length || explicitLabels.some(([,label])=>label.test(part))
+          || otherFields.test(part) || unrelatedTableRows.test(part)) chunks.push(part);
         else {
           const index=chunks.length-1;
           const employerValue=/^employer$/i.test(chunks[index])&&!/^(?:pension|tax|national insurance|ni)\b/i.test(part);

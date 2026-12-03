@@ -105,3 +105,18 @@ test('statement suggestions use recorded lender and payroll evidence without cho
  portfolio.properties.push({id:13,name:'Other House',payment:800,lender:'Example Bank'});
  assert.deepEqual(F.pdfSuggestion(portfolio,finance,makeRow('EXAMPLE BANK DIRECT DEBIT',-80000)),{category:'Mortgage payment',propertyName:''});
 });
+
+test('PDF placement prefills an unambiguous mortgage, payroll and the selected fallback only',()=>{
+ const portfolio={properties:[{id:12,name:'High Street',lender:'Example Bank',payment:800}],transactions:[]};
+ const finance=F.empty();
+ const row=(description,amount)=>({account:'Main',date:'2026-11-18',description,amount});
+ assert.equal(F.pdfPlacement(portfolio,finance,row('EXAMPLE BANK DIRECT DEBIT',-80000),'personal').destination,'property:12');
+ assert.equal(F.pdfPlacement(portfolio,finance,row('PAYROLL SALARY',240000),'property:12').destination,'personal');
+ assert.equal(F.pdfPlacement(portfolio,finance,row('Grocer',-2250),'personal').destination,'personal');
+ assert.equal(F.pdfPlacement(portfolio,finance,row('Grocer',-2250),'review').destination,'');
+ assert.equal(F.pdfPlacement(portfolio,finance,{...row('PAYROLL SALARY',240000),reason:'Check scan'},'personal').destination,'');
+ portfolio.properties.push({id:13,name:'Second home',lender:'Example Bank',payment:800});
+ assert.equal(F.pdfPlacement(portfolio,finance,row('EXAMPLE BANK DIRECT DEBIT',-80000),'personal').destination,'');
+ portfolio.transactions.push({id:'tx',propertyId:12,date:'2026-11-18',type:'expense',category:'Mortgage payment',amount:800,note:'Example Bank Direct Debit'});
+ assert.equal(F.pdfPlacement(portfolio,finance,row('EXAMPLE BANK DIRECT DEBIT',-80000),'personal').destination,'link:tx');
+});

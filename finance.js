@@ -194,6 +194,38 @@
       && Math.round(Number(t.amount)*100)===Math.abs(row.amount));
   }
 
+  function pdfPlacement(property,finance,row,fallback) {
+    const {category,propertyName}=pdfSuggestion(property,finance,row);
+    if(row.reason||!Number.isSafeInteger(row.amount)||!row.amount||!validDate(row.date)||!text(row.description,180))return {category:'',destination:''};
+    const linked=new Set(finance.rows.filter(r=>r.scope==='property').map(r=>String(r.transactionId)));
+    const matches=matchingTransactions(property,row).filter(r=>!linked.has(String(r.id)));
+    if(category==='Employment income')return {category,destination:'personal',reason:'Incoming payroll payment'};
+    const outstanding=propertyName?property.properties.filter(p=>p.name===propertyName):[];
+    const knownMortgage=outstanding.length===1?outstanding[0]:null;
+    const similar=finance.rows.filter(r=>normal(r.account)===normal(row.account)&&normal(r.description)===normal(row.description)&&Math.sign(r.amount)===Math.sign(row.amount));
+    const preferred=new Set(similar.map(r=>{
+      if(r.scope==='personal')return 'personal';
+      const previous=property.transactions.find(t=>t.id===r.transactionId);
+      return previous&&property.properties.some(p=>p.id===previous.propertyId)?'property:'+previous.propertyId:'';
+    }));
+    const prior=preferred.size===1?[...preferred][0]:'';
+    const inferred=knownMortgage?'property:'+knownMortgage.id:'';
+    if(prior&&inferred&&prior!==inferred)return {category,destination:''};
+    const chosen=prior||inferred;
+    const exact=matches.filter(r=>r.category===category&&
+      (normal(r.note||'')===normal(row.description)||chosen==='property:'+r.propertyId));
+    if(exact.length===1)return {category,destination:'link:'+exact[0].id,reason:'Possible match to an existing property entry'};
+    if(matches.length)return {category,destination:''};
+    if(chosen)return {category,destination:chosen,reason:knownMortgage?'Lender and expected payment match':'Matches a previously reviewed payment'};
+    if(fallback?.startsWith('property:')&&property.properties.some(p=>'property:'+p.id===fallback)){
+      return {category,destination:fallback,reason:'Uses the property selected for this statement'};
+    }
+    if(fallback==='personal'&&!['Mortgage payment','Rent received'].includes(category)){
+      return {category,destination:'personal',reason:'Uses your Everyday spending default'};
+    }
+    return {category,destination:''};
+  }
+
   function reviewPdfRows(draft,data) {
     if (data.pdfChecked!=='on') fail('Confirm the reviewed rows against the original PDF before saving');
     const occurrences=new Map();
@@ -354,5 +386,5 @@
     return [...latest.values()];
   }
 
-  return {empty,validate,categories,parseMoney,validDate,taxYear,rowKey,statement,pdfSuggestion,matchingTransactions,reviewPdfRows,applyStatement,ledger,timeline,recurring,documentFields,upsertDocument,payroll};
+  return {empty,validate,categories,parseMoney,validDate,taxYear,rowKey,statement,pdfSuggestion,pdfPlacement,matchingTransactions,reviewPdfRows,applyStatement,ledger,timeline,recurring,documentFields,upsertDocument,payroll};
 });
