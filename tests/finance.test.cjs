@@ -138,3 +138,93 @@ test('structured bank exports handle UK named dates, Value headings and explicit
  assert.throws(()=>parse('Date,Description,Amount,Debit,Credit\n2026-11-01,Example,-12,4,8'),/Both/);
  assert.throws(()=>parse('Date,Description,Amount,Debit\n2026-11-01,Example,-12,14'),/disagree/);
 });
+
+test('automatic statement import keeps payroll personal, links exact property rows and assigns known mortgage',()=>{
+ const portfolio=property();
+ portfolio.properties[0].lender='Sample Bank';
+ portfolio.properties[0].payment=800;
+ portfolio.transactions[0].note='High Street rent';
+ const rows=parse([
+  'Date,Description,Amount',
+  '2026-11-05,High Street rent,1200',
+  '2026-11-08,Sample Bank monthly mortgage,-800',
+  '2026-11-15,Example payroll,2050',
+  '2026-11-17,Tesco,-12.34'
+ ].join('\n'),'Bank statement · aabbccdd');
+ rows[1].source={page:1,text:'Private document source excerpt'};
+ const check={...rows[0],reason:'Amount could not be confirmed'};
+ let calls=0;
+ const result=F.autoStatement(portfolio,F.empty(),[...rows,check],()=> 'mortgage-auto-'+(++calls));
+ assert.equal(result.added,4);
+ assert.equal(result.unresolved,1);
+ assert.equal(result.unassigned,0);
+ assert.equal(result.transactions.length,2);
+ assert.deepEqual(result.transactions[0],portfolio.transactions[0]);
+ assert.deepEqual(result.finance.rows.map(row=>[row.category,row.scope,row.transactionId]),[
+  ['Rent received','property','manual'],['Mortgage payment','property','mortgage-auto-1'],
+  ['Employment income','personal',null],['Groceries','personal',null]
+ ]);
+ assert(!Object.hasOwn(result.finance.rows[1],'source'));
+ const repeat=F.autoStatement({...portfolio,transactions:result.transactions},result.finance,rows,()=>{throw Error('duplicate');});
+ assert.equal(repeat.added,0);
+ assert.equal(repeat.skipped,4);
+});
+
+test('automatic import retains ambiguous property candidates in personal records and does not create new property transactions',()=>{
+ const portfolio={properties:[
+  {id:12,name:'High Street',payment:800,lender:'Sample Bank'},
+  {id:13,name:'Other Street',payment:800,lender:'Sample Bank'},
+  {id:14,name:'Third Street',payment:720,lender:'Bank'}
+ ],transactions:[]};
+ const rows=parse([
+  'Date,Description,Amount',
+  '2026-11-05,Sample Bank monthly mortgage,-800',
+  '2026-11-06,Some online Banking transfer,-720',
+  '2026-11-07,Unlinked rental rent,1200',
+  '2026-11-08,Online bank mortgage,-720'
+ ].join('\n'),'Bank statement');
+ const result=F.autoStatement(portfolio,F.empty(),rows,()=>{throw Error('property assignment was guessed');});
+ assert.equal(result.added,4);
+ assert.equal(result.unassigned,3);
+ assert.equal(result.transactions.length,0);
+ assert(result.finance.rows.every(row=>row.scope==='personal'));
+ assert.deepEqual(result.finance.rows.map(row=>row.category),['Mortgage payment','Other','Rent received','Mortgage payment']);
+});
+
+test('account claims prevent reimports without collapsing separate identified accounts or repeated transactions',()=>{
+ const file='Date,Description,Amount\n2026-11-05,Grocer,-5.11';
+ const [legacy]=parse(file,'Manually entered account');
+ const initial=F.applyStatement(property(),F.empty(),[{row:legacy,category:legacy.category,destination:'personal'}],()=> 'unused').finance;
+ const [accountA]=parse(file,'Bank statement · aabbccdd');
+ const [accountB]=parse(file,'Bank statement · 11223344');
+ const apply=(finance,rows)=>F.autoStatement(property(),finance,rows,()=>{throw Error('unexpected property assignment');});
+ const a=apply(initial,[accountA]);
+ assert.equal(a.added,0);
+ assert.equal(a.skipped,1);
+ assert.equal(a.claimsAdded,1);
+ assert.deepEqual(a.finance.rows,initial.rows);
+ const b=apply(a.finance,[accountB]);
+ assert.equal(b.added,1);
+ assert.equal(b.skipped,0);
+ assert.equal(apply(b.finance,[accountA]).skipped,1);
+ assert.equal(apply(b.finance,[accountB]).skipped,1);
+ const repeated=apply(a.finance,[accountA,{...accountA,occurrence:2}]);
+ assert.equal(repeated.added,1);
+ assert.equal(repeated.skipped,1);
+ assert.equal(repeated.finance.rows.at(-1).occurrence,2);
+ const [unknown]=parse(file,'Bank statement');
+ assert.equal(apply(initial,[unknown]).skipped,1);
+ assert.equal(apply(b.finance,[unknown]).unresolved,1);
+ assert.throws(()=>F.validate({...a.finance,autoAccountClaims:[{account:accountA.account,legacyKey:'missing'}]}),/Invalid statement account claim/);
+});
+
+test('auto date order retains UK default and switches only when a whole CSV supports US order',()=>{
+ const options={account:'Bank statement',order:'auto'};
+ const file='Date,Description,Amount\n';
+ const uk=F.statement(file+'02/03/2026,Grocer,-10',options);
+ assert.equal(uk[0].date,'2026-03-02');
+ const us=F.statement(file+'02/22/2026,Grocer,-10\n02/03/2026,Grocer,-10',options);
+ assert.deepEqual(us.map(row=>row.date),['2026-02-22','2026-02-03']);
+ assert.throws(()=>F.statement(file+'02/22/2026,Grocer,-10\n22/02/2026,Grocer,-10',options),/conflicting UK and US/);
+ assert.throws(()=>F.statement(file+'33/22/2026,Grocer,-10',options),/Statement row 2/);
+});

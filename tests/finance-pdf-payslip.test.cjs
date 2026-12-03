@@ -1,6 +1,7 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const {parse} = require('../finance-pdf-payslip.js');
+const {parse,autoEntry,autoValues} = require('../finance-pdf-payslip.js');
+const finance = require('../finance.js');
 
 const lines = (input,page=1) => input.trim().split('\n').map(text=>({page,text}));
 
@@ -203,4 +204,88 @@ test('explicit inline YTD labels retain word gaps within a single PDF item',()=>
     positioned(45,['Taxable Income to Date (£): 9000.00    PAYE Paid YTD: 450.00',20,310])
   ]);
   assert.deepEqual(result.values,{employer:'Example Ltd',date:'2026-11-30',taxableYtd:'9000.00',payeYtd:'450.00'});
+});
+
+const autoExample = () => parse(lines('Employer: Example Ltd\nPay date: 31/08/2026\nTaxable pay YTD: £9,000.10\nPAYE YTD: £0.00'));
+
+test('an unambiguous payslip can be saved directly without annual guesses',()=>{
+  const original=finance.empty(), extracted=autoExample();
+  // Annual fields are never accepted from a PDF parser.
+  extracted.values.annualPay='990000';
+  extracted.values.annualPaye='320000';
+  const decision=autoEntry(extracted,original);
+  assert.deepEqual(decision,{ok:true,values:{
+    employer:'Example Ltd',date:'2026-08-31',taxableYtd:'9000.10',payeYtd:'0.00'
+  }});
+  const saved=finance.upsertDocument(original,'payslip',decision.values);
+  assert.deepEqual(saved.payslips[0],{
+    employer:'Example Ltd',date:'2026-08-31',taxableYtd:900010,payeYtd:0,
+    pension:null,taxCode:null,annualPay:null,annualPaye:null
+  });
+  assert.deepEqual(original.payslips,[]);
+});
+
+test('auto import is a no-op for a duplicate and refuses to replace an existing payroll date',()=>{
+  const extracted=autoExample();
+  const original=finance.upsertDocument(finance.empty(),'payslip',{
+    ...extracted.values,employer:'example   ltd',pension:'32.50',taxCode:'1257L',annualPay:'48000',annualPaye:'11000'
+  });
+  const originalCopy=structuredClone(original);
+  assert.equal(autoEntry(extracted,original).status,'duplicate');
+  assert.equal(autoEntry(parse(lines('Employer: Example Ltd\nPay date: 31/08/2026\nTaxable pay YTD: £9,001.10\nPAYE YTD: £0.00')),original).status,'blocked');
+  assert.equal(autoValues({...extracted.values,annualPay:'47000'},original).status,'blocked');
+  assert.deepEqual(original,originalCopy);
+});
+
+test('auto import refuses missing, conflicting, mixed-page or implausible totals',()=>{
+  const original=finance.empty();
+  const missing=parse(lines('Employer: Example Ltd\nPay date: 31/08/2026\nGross pay YTD: 9100.10\nPAYE YTD: 100'));
+  assert.match(autoEntry(missing,original).reason,/clearly identify taxable pay/i);
+  const conflict=parse(lines('Employer: Example Ltd\nPay date: 31/08/2026\nTaxable pay YTD: 9100.10\nPAYE YTD: 100\nPAYE YTD: 110'));
+  assert.equal(autoEntry(conflict,original).status,'blocked');
+  const mixed=parse([...lines('Employer: Example Ltd\nPay date: 31/08/2026'),...lines('Taxable pay YTD: 9100.10\nPAYE YTD: 100',2)]);
+  assert.match(autoEntry(mixed,original).reason,/different pages/);
+  const noEvidence=autoExample();
+  delete noEvidence.evidence.taxableYtd;
+  assert.match(autoEntry(noEvidence,original).reason,/source evidence/);
+  const impossible=parse(lines('Employer: Example Ltd\nPay date: 31/08/2026\nTaxable pay YTD: 9100.10\nPAYE YTD: 10000'));
+  assert.match(autoEntry(impossible,original).reason,/higher than taxable pay/);
+  assert.equal(autoEntry({...autoExample(),warnings:['Incomplete text']},original).status,'blocked');
+});
+
+test('same-value repeats are accepted and weak OCR remains blocked',()=>{
+  const rows=lines('Employer: Example Ltd\nPay date: 31/08/2026\nTaxable pay YTD: £9,000.10\nPAYE YTD: £100.00\nPAYE YTD: £100.00');
+  const original=finance.empty();
+  assert.equal(autoEntry(parse(rows),original).ok,true);
+  rows[3].weakNumbers=true;
+  let extracted=parse(rows);
+  assert.equal(extracted.evidence.payeYtd.weakNumbers,true);
+  assert.match(autoEntry(extracted,original).reason,/scan did not clearly show/);
+
+  const headers=positioned(150,['Taxable Pay YTD (£)',155,109],['Tax paid YTD',296,71]);
+  const amounts={...positioned(166,['27,600.00',190,55],['4,170.72',318,47]),weakNumbers:true};
+  extracted=parse([...lines('Employer: Example Ltd\nPay date: 31/08/2026'),headers,amounts]);
+  assert.equal(extracted.evidence.taxableYtd.weakNumbers,true);
+  assert.equal(autoEntry(extracted,original).status,'blocked');
+
+  const panel=positioned(150,['Deductions',200,60],['Year to Date',380,65]);
+  const taxable=positioned(163,['Taxable Gross Pay',380,98],['27,600.00',520,49]);
+  const paye={...positioned(176,['Tax Paid',380,45],['4,170.72',520,45]),weakNumbers:true};
+  extracted=parse([...lines('Employer: Example Ltd\nPay date: 31/08/2026'),panel,taxable,paye]);
+  assert.equal(extracted.evidence.payeYtd.weakNumbers,true);
+  assert.equal(autoEntry(extracted,original).status,'blocked');
+});
+
+test('a structured CSV can include explicitly supplied annual projections',()=>{
+  const original=finance.empty();
+  const input=finance.documentFields('Employer,Date,Taxable YTD,PAYE YTD,Annual Pay,Annual PAYE\nExample Ltd,31/08/2026,9000.10,100.00,38000.00,4500.50','payslip');
+  const decision=autoValues(input,original);
+  assert.deepEqual(decision,{ok:true,values:{
+    employer:'Example Ltd',date:'2026-08-31',taxableYtd:'9000.10',payeYtd:'100.00',annualPay:'38000.00',annualPaye:'4500.50'
+  }});
+  const saved=finance.upsertDocument(original,'payslip',decision.values);
+  assert.equal(saved.payslips[0].annualPay,3800000);
+  assert.equal(saved.payslips[0].annualPaye,450050);
+  assert.equal(autoValues(input,saved).status,'duplicate');
+  assert.match(autoValues({...input,annualPay:'8000.00'},original).reason,/below the corresponding figure/);
 });

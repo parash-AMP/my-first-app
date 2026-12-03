@@ -221,10 +221,6 @@ const field=(label,name,type='text',val='',opts='')=>`<label class="form-field">
 const area=(label,name,val='')=>`<label class="form-field wide">${E(label)}<textarea name="${name}" maxlength="1200">${E(val||'')}</textarea></label>`;
 const choose=(label,name,items,val='')=>`<label class="form-field">${E(label)}<select name="${name}">${items.map(it=>{let [value,text]=Array.isArray(it)?it:[it,it];return `<option value="${E(value)}" ${String(value)===String(val)?'selected':''}>${E(text)}</option>`}).join('')}</select></label>`;
 function modalForm(kind,payload={}){let title='',body='',submit='Save',form=true;const g=app.goals.find(g=>g.id===payload.id),c=app.cases.find(c=>c.id===payload.id),p=property.properties.find(p=>p.id===payload.id);const step=g?.steps.find(s=>s.id===payload.step);switch(kind){
-case 'financeImport':title='Import bank statement';submit='Review transactions';body=`<p class="brief-note">Choose a GBP statement PDF or a CSV exported from your bank. A CSV gives AMP the original transaction amounts and dates directly. Use the same account label each month to spot duplicates.</p><div class="form-grid">${field('Account label','account','text','','required maxlength="60"')}${choose('Date format','dateOrder',[['dmy','Day / month / year (UK)'],['mdy','Month / day / year']], 'dmy')}${choose('Default for unmatched rows','statementFallback',[['personal','Everyday spending'],['review','Choose individually'],...property.properties.map(p=>['property:'+p.id,p.name])],'personal')}<label class="form-field wide">Bank statement PDF or CSV<input type="file" name="statementFile" accept=".pdf,application/pdf,.csv,text/csv" required></label></div>
-<details class="spacer-top planner-task-form"><summary>Statement dates for a PDF with abbreviated dates</summary><p class="brief-note">If the PDF omits the year or AMP cannot identify it, enter the start and end dates as printed on the statement.</p>
-<div class="form-grid">${field('Statement start','periodStart','date')}${field('Statement end','periodEnd','date')}</div></details>`;break;
-case 'financeReview':title='Review statement transactions';submit='Save reviewed transactions';body=AMPFinanceUI.importReview(property,financeData(),payload.draft,payload.statementReview);break;
 case 'financePayslip':{const r=financeData().payslips.find(r=>r.employer===payload.id&&r.date===payload.date);title=r?'Edit payslip figures':'Record payslip figures';body=AMPFinanceUI.documentForm('payslip',AMPFinanceUI.displayDocument(r));break;}
 case 'financeMortgage':{if(!p&&!property.properties.some(r=>String(r.id)===String(payload.id)))return;
  const r=financeData().mortgages.find(r=>String(r.propertyId)===String(payload.id)&&r.date===payload.date);title=r?'Edit mortgage statement':'Record mortgage statement';body=AMPFinanceUI.documentForm('mortgage',AMPFinanceUI.displayDocument(r));break;}
@@ -257,7 +253,7 @@ case 'backup':title='Backup & privacy';form=false;body=`<div class="private-caut
 default:return}
 ui.modal={kind,...payload};$('#modalContent').innerHTML=`<div class="modal-inside"><div class="modal-head"><h2>${E(title)}</h2><button class="modal-close" data-action="closeModal" aria-label="Close">${I('close')}</button></div>${form?`<form id="modalForm" data-form="${E(kind)}">${body}<div class="form-actions"><button class="outline-btn" type="button" data-action="closeModal">Cancel</button><button class="action-btn" type="submit">${I('check')} ${E(submit)}</button></div></form>`:body}</div>`;const m=$('#modal');if(!m.open)m.showModal();if(kind==='profile'){setPhotoBusy(profileBusy);if(profileError)for(const button of $$('#modalForm button:not([data-action="closeModal"])'))button.disabled=true;renderPhotos()}}
 function closeModal(){const m=$('#modal');if(m.open)m.close();ui.modal=null}
-function handleSubmit(event){if(ui.restoreBusy){event.preventDefault();toast('Wait for the current backup operation to finish.');return}if(handleReviewSubmit(event))return;if(handleTaxSubmit(event))return;if(['financeRangeForm','financeYearForm','financeScenarioForm'].includes(event.target.id)){event.preventDefault();applyFinanceFilter(event.target);return}if(event.target.id!=='modalForm')return;event.preventDefault();const f=event.target,data=Object.fromEntries(new FormData(f).entries()),kind=ui.modal?.kind,id=ui.modal?.id;let message='Saved';if(kind==='profile'){saveProfileDetails(f);return}if(kind==='badgePoints'){saveBadgePoints(f,id);return}if(kind==='plannerTask'){plannerSubmit(data,id);return}if(kind==='calendarSync'){setupCalendar(data);return}if(kind?.startsWith('finance')){submitFinanceForm(f,data,ui.modal);return}switch(kind){
+function handleSubmit(event){if(ui.restoreBusy){event.preventDefault();toast('Wait for the current backup operation to finish.');return}if(handleReviewSubmit(event))return;if(handleTaxSubmit(event))return;if(['financeRangeForm','financeYearForm','financeScenarioForm'].includes(event.target.id)){event.preventDefault();applyFinanceFilter(event.target);return}if(event.target.id!=='modalForm')return;event.preventDefault();const f=event.target,data=Object.fromEntries(new FormData(f).entries()),kind=ui.modal?.kind,id=ui.modal?.id;let message='Saved';if(kind==='profile'){saveProfileDetails(f);return}if(kind==='badgePoints'){saveBadgePoints(f,id);return}if(kind==='plannerTask'){plannerSubmit(data,id);return}if(kind==='calendarSync'){setupCalendar(data);return}if(kind?.startsWith('finance')){submitFinanceForm(data,ui.modal);return}switch(kind){
 case 'goal':{const target=app.goals.find(g=>g.id===id);if(!data.name.trim())return;if(target){Object.assign(target,{name:data.name.trim().slice(0,100),description:data.description.slice(0,1200),due:data.due,related:data.related});message='Goal updated'}else{const g={id:uid(),name:data.name.trim().slice(0,100),description:data.description.slice(0,1200),due:data.due,related:data.related,archived:false,steps:[],createdAt:today()};app.goals.push(g);ui.goalId=g.id;message='Journey created'}break}
 case 'step':{const g=app.goals.find(g=>g.id===id);if(!g||!data.name.trim())return;const s=g.steps.find(s=>s.id===ui.modal.step);if(s){Object.assign(s,{name:data.name.trim().slice(0,130),due:data.due,note:data.note.slice(0,1200)});message='Checkpoint updated'}else{g.steps.push({id:uid(),name:data.name.trim().slice(0,130),due:data.due,note:data.note.slice(0,1200),done:false});message='Checkpoint added'}break}
 case 'habit':{if(!data.name.trim())return;const h=app.habits.find(h=>h.id===id);if(h){h.name=data.name.trim().slice(0,60);h.color=data.color}else app.habits.push({id:uid(),name:data.name.trim().slice(0,60),color:data.color});message='Habit saved';break}
@@ -316,7 +312,7 @@ case 'openFinance':openFinance(id);break;
 case 'backFinance':ui.financeOpen=false;ui.propertyId=ui.financeReturnProperty;render();break;
 case 'financeTab':ui.financeView=b.dataset.value;ui.financeEnd=null;ui.financeMonth=null;render();document.querySelector(`[data-action="financeTab"][data-value="${ui.financeView}"]`)?.focus();break;
 case 'financeMonth':ui.financeMonth=b.dataset.value;render();document.querySelector(`[data-action="financeMonth"][data-value="${ui.financeMonth}"]`)?.focus();break;
-case 'financePayslip':case 'financeMortgage':case 'financeReserve':case 'financeImport':
+case 'financePayslip':case 'financeMortgage':case 'financeReserve':
  try{modalForm(act,{id,date:b.dataset.value})}catch(error){toast(error.message)}break;
 case 'financeRepeat':
  try{financeUpdate(({property,finance})=>({...property,finance:{...finance,repeatReviews:[...finance.repeatReviews.filter(r=>r.group!==id),...(b.dataset.value==='suggested'?[]:[{group:id,status:b.dataset.value}])]}}),'Repeat expense review saved')}catch(error){toast(error.message)}break;
@@ -472,11 +468,11 @@ async function importMissing(file){
  }catch(e){toast('Additions stopped: '+e.message)}finally{ui.restoreBusy=false}
 }
 async function exportRecovery(){try{const payload=await AMPBackup.readRecovery();if(!payload)return toast('No previous restore recovery copy is saved.');downloadBlob(new Blob([JSON.stringify(payload)],{type:'application/json'}),'AMP-recovery-'+today()+'.json')}catch(e){toast('Recovery unavailable: '+e.message)}}
-// Finance uses the existing property key and writes only after explicit review.
+// Finance uses the existing property key for manual saves and file imports.
 function financeData() {
  return property.finance===undefined?AMPFinance.empty():AMPFinance.validate(property.finance);
 }
-function financeUpdate(change,message) {
+function persistFinance(change) {
  if(ui.restoreBusy||loadErrors.length)throw Error('Existing AMP records could not be read safely');
  const raw=localStorage.getItem(PROPERTY_KEY);
  const saved=raw===null?{properties:[],transactions:[]}:JSON.parse(raw);
@@ -485,8 +481,12 @@ function financeUpdate(change,message) {
  }
  const next=change({property,finance:financeData()});
  AMPFinance.validate(next.finance);
+ if(localStorage.getItem(PROPERTY_KEY)!==raw)throw Error('Property records changed in another tab. Retry the import or edit.');
  localStorage.setItem(PROPERTY_KEY,JSON.stringify(next));
  property=next;
+}
+function financeUpdate(change,message) {
+ persistFinance(change);
  closeModal();
  render();
  toast(message);
@@ -508,64 +508,94 @@ function financePage() {
  try{return AMPFinanceUI.render({property,finance:financeData(),tax,ui,today:today()})}
  catch(error){return `<button class="text-btn" data-action="backFinance">← Property overview</button><p class="private-caution">Finance could not be opened. ${E(error.message)}</p>`}
 }
-async function prepareFinanceStatement(form,data) {
- const file=form.elements.statementFile.files[0], modal=ui.modal;
- if(!file)throw Error('Choose a bank statement PDF or CSV');
- if(modal.reading)return;
- const input={account:data.account.trim(),order:data.dateOrder};
- if(!input.account||input.account.length>60)throw Error('Enter a short account label');
- modal.reading=true;
- const submit=form.querySelector('button[type="submit"]');
- submit.disabled=true;
- try {
-  if(AMPFinancePdfReader.isPdf(file)){
-   toast('Reading the PDF on this device…');
-   const pages=await AMPFinancePdfReader.read(file);
-   if(ui.restoreBusy||ui.modal!==modal)return;
-   const period=data.periodStart||data.periodEnd?{start:data.periodStart,end:data.periodEnd}:undefined;
-   const {rows,warnings,unresolved,reconciliation}=AMPFinancePdfBank.statement(pages,{...input,period});
-   const scanned=pages.some(page=>page.scanned);
-   if(scanned)warnings.unshift('Some pages were scanned as images. Compare the recognised figures with the document before saving.');
-   const draft=[...rows.map(row=>{
-     const page=pages.find(page=>page.page===row.source.page);
-     return page?.scanned&&page.lines[(row.source.line||1)-1]?.weakNumbers?{...row,reason:'The scan was uncertain about a number on this line.'}:row;
-    }),...unresolved.map(row=>({account:input.account,description:'',date:'',...row}))]
-    .sort((a,b)=>a.source.page-b.source.page||(a.source.line??0)-(b.source.line??0));
-   if(!draft.length)throw Error('No reviewable transactions were found. Try your bank’s CSV export.');
-   if(draft.length>1000)throw Error('Import a statement with up to 1,000 transaction rows.');
-   modalForm('financeReview',{draft,statementReview:{pdf:true,warnings,reconciliation,fallback:data.statementFallback}});
-  }else{
-   if(file.size>2*1024*1024)throw Error('Choose a bank CSV under 2 MB');
-   const csv=await file.text();
-   if(ui.restoreBusy||ui.modal!==modal)return;
-   const draft=AMPFinance.statement(csv,input);
-   const reconciliation=draft.reduce((totals,row)=>({
-    creditTotal:totals.creditTotal+Math.max(0,row.amount),
-    debitTotal:totals.debitTotal-Math.min(0,row.amount)
-   }),{creditTotal:0,debitTotal:0});
-   modalForm('financeReview',{draft,statementReview:{pdf:false,warnings:[],reconciliation,fallback:data.statementFallback}});
+async function statementAccount(pages) {
+ const sortCodes=new Set(),accountNumbers=new Set();
+ for(const page of pages.filter(page=>!page.scanned)){
+  for(const line of page.lines){
+   const text=line.items.filter(item=>item.text.trim()!=='.'||item.width>0.1).map(item=>item.text.trim()).join(' ');
+   const sortCode=text.match(/\bsort\s+code\s*[:.]?\s*(\d{2}[ -]?\d{2}[ -]?\d{2})(?![\d-])/i)?.[1];
+   const accountNumber=text.match(/\baccount\s+(?:number|no\.?)\s*[:.]?\s*(\d{8})(?!\d)/i)?.[1];
+   if(sortCode)sortCodes.add(sortCode.replace(/\D/g,''));
+   if(accountNumber)accountNumbers.add(accountNumber);
   }
- }finally{
-  modal.reading=false;
-  if(ui.modal===modal)submit.disabled=false;
+ }
+ if(sortCodes.size!==1||accountNumbers.size!==1||!globalThis.crypto?.subtle)return 'Bank statement';
+ const identity=new TextEncoder().encode([...sortCodes,...accountNumbers].join(':'));
+ const hash=new Uint8Array(await crypto.subtle.digest('SHA-256',identity));
+ const fingerprint=Array.from(hash.slice(0,12),byte=>byte.toString(16).padStart(2,'0')).join('');
+ return 'Bank statement · '+fingerprint;
+}
+async function importFinanceStatement(pdfPages,csv) {
+ const account=pdfPages?await statementAccount(pdfPages):'Bank statement';
+ let draft;
+ if(pdfPages){
+  const {rows,unresolved,reconciliation}=AMPFinancePdfBank.statement(pdfPages,{account});
+  if(reconciliation.openingClosingMatch===false||reconciliation.printedTotalsMatch===false){
+   throw Error('The extracted amounts differ from the printed statement totals. Try the bank’s CSV for this period.');
+  }
+  const pagesByNumber=new Map(pdfPages.map(page=>[page.page,page]));
+  draft=[...rows.map(row=>{
+   const page=pagesByNumber.get(row.source.page);
+   const unclear=page?.scanned&&page.lines[row.source.line-1]?.weakNumbers;
+   return unclear?{...row,reason:'An amount was unclear in the scan'}:row;
+  }),...unresolved];
+  if(draft.length>1000)throw Error('Choose a statement with up to 1,000 transactions.');
+ }else draft=AMPFinance.statement(csv,{account,order:'auto'});
+ const result=AMPFinance.autoStatement(property,financeData(),draft,uid);
+ if(result.added||result.claimsAdded){
+  persistFinance(({property})=>({...property,finance:result.finance,transactions:result.transactions}));
+  if(result.added){ui.financeEnd=null;ui.financeMonth=null;}
+ }
+ const count=(number,word)=>number+' '+word+(number===1?'':'s');
+ const saved=count(result.added,'transaction')+' imported';
+ const skipped=result.skipped?count(result.skipped,'duplicate')+' skipped':'';
+ const unresolved=result.unresolved?count(result.unresolved,'uncertain row')+' left out':'';
+ const unassigned=result.unassigned?count(result.unassigned,'property-related transaction')+' in Everyday spending':'';
+ return [saved,skipped,unresolved,unassigned].filter(Boolean).join(' · ')+'.';
+}
+function importFinancePayslip(pdfPages,csv) {
+ const finance=financeData();
+ const outcome=pdfPages
+  ?AMPPayslipPDF.autoEntry(AMPPayslipPDF.parse(pdfPages.flatMap(({page,lines})=>lines.map(line=>({...line,page})))),finance)
+  :AMPPayslipPDF.autoValues(AMPFinance.documentFields(csv,'payslip'),finance);
+ if(!outcome.ok)return outcome.reason;
+ persistFinance(({property,finance})=>({...property,finance:AMPFinance.upsertDocument(finance,'payslip',outcome.values)}));
+ return 'Payslip imported. Your year-to-date pay and tax are ready in Tax & accountant.';
+}
+function setFinanceImportStatus(kind,message) {
+ ui.financeImportStatus={...ui.financeImportStatus,[kind]:message};
+ const region=$('[data-finance-import-status="'+kind+'"]');
+ if(region)region.textContent=message;
+}
+async function importFinanceFile(input) {
+ const file=input.files[0],kind=input.dataset.financeAuto;
+ if(!file||ui.financeImportBusy||!['bank','payslip'].includes(kind))return;
+ input.value='';
+ ui.financeImportBusy=true;
+ for(const picker of $$('[data-finance-auto]'))picker.disabled=true;
+ setFinanceImportStatus(kind,'Reading your file on this device…');
+ let message;
+ try {
+  if(ui.restoreBusy||loadErrors.length)throw Error('Existing AMP records could not be read safely');
+  let pages,csv;
+  if(AMPFinancePdfReader.isPdf(file))pages=await AMPFinancePdfReader.read(file);
+  else{
+   if(file.size>2*1024*1024)throw Error('Choose a CSV under 2 MB');
+   csv=await file.text();
+  }
+  if(kind==='bank')message=await importFinanceStatement(pages,csv);
+  else message=importFinancePayslip(pages,csv);
+ }catch(error){message='Import stopped. '+error.message;}
+ finally{
+  ui.financeImportBusy=false;
+  setFinanceImportStatus(kind,message);
+  if(ui.page==='property'&&ui.financeOpen)render();
+  toast(message);
  }
 }
-async function submitFinanceForm(form,data,modal) {
+function submitFinanceForm(data,modal) {
  try {
   if(modal.reading)return toast('Wait for the document to finish loading');
-  if(modal.kind==='financeImport'){await prepareFinanceStatement(form,data);return;}
-  if(modal.kind==='financeReview'){
-   if(data.pdfChecked!=='on')throw Error('Confirm the amounts and destinations before saving');
-   const entries=modal.statementReview.pdf
-    ?AMPFinance.reviewPdfRows(modal.draft,data)
-    :modal.draft.map((row,i)=>({row,destination:data['destination_'+i],category:data['category_'+i]}));
-   const result=AMPFinance.applyStatement(property,financeData(),entries,uid);
-   if(!result.added){closeModal();toast('No new transactions were saved.');return;}
-   ui.financeEnd=null;ui.financeMonth=null;
-   financeUpdate(({property})=>({...property,finance:result.finance,transactions:result.transactions}),
-    `${result.added} statement transactions saved · ${result.skipped} skipped`);
-   return;
-  }
   if(modal.kind==='financeReserve'){
    const amount=AMPFinance.parseMoney(data.reserve);
    if(amount<0)throw Error('Enter a non-negative reserve');
@@ -574,7 +604,6 @@ async function submitFinanceForm(form,data,modal) {
    return;
   }
   const kind=modal.kind==='financePayslip'?'payslip':'mortgage';
-  if(modal.pdfReview&&data.pdfChecked!=='on')throw Error('Confirm the figures against the payslip PDF before saving');
   const target=kind==='mortgage'?property.properties.find(p=>String(p.id)===String(modal.id)):null;
   if(kind==='mortgage'&&!target)throw Error('This property is unavailable');
   financeUpdate(({property,finance})=>({...property,finance:AMPFinance.upsertDocument(finance,kind,data,target?.id)}),kind==='payslip'?'Payslip figures saved':'Mortgage statement figures saved');
@@ -602,62 +631,28 @@ function financeTemplate(kind) {
   :'lender,date,balance,payment,rate,fixedEnd,year,annualInterest';
  downloadBlob(new Blob([header+'\r\n'],{type:'text/csv'}),'AMP-'+kind+'-template.csv');
 }
-async function readFinanceDocument(input) {
- const file=input.files[0], modal=ui.modal;
- if(!file||!modal)return;
+async function readMortgageCsv(input) {
+ const file=input.files[0],modal=ui.modal;
+ if(!file||modal?.kind!=='financeMortgage')return;
  const sequence=(modal.readSequence||0)+1;
  modal.readSequence=sequence;
  modal.reading=true;
- const form=$('#modalForm'), submit=form.querySelector('button[type="submit"]');
+ const form=$('#modalForm'),submit=form.querySelector('button[type="submit"]');
  submit.disabled=true;
  const isCurrent=()=>ui.modal===modal&&modal.readSequence===sequence;
- const evidenceRegion=form.querySelector('[data-finance-pdf-review]');
- const clearPayslip=()=>{
-  for(const name of ['employer','date','taxableYtd','payeYtd','pension','taxCode','annualPay','annualPaye'])form.elements[name].value='';
- };
- try {
-  const pdf=AMPFinancePdfReader.isPdf(file);
-  let extracted,values;
-  if(pdf){
-   if(input.dataset.financeDocument!=='payslip')throw Error('Use a CSV template for mortgage statements, or enter the figures below.');
-   toast('Reading the payslip PDF on this device…');
-   const pages=await AMPFinancePdfReader.read(file);
-   extracted=AMPPayslipPDF.parse(pages.flatMap(({page,lines})=>lines.map(line=>({...line,page}))));
-   if(pages.some(page=>page.scanned))extracted.warnings.unshift('Some pages were scanned as images. Check the printed values before saving.');
-   for(const [name,source] of Object.entries(extracted.evidence)){
-    const page=pages.find(item=>item.page===source.page);
-    if(page?.scanned&&page.lines.some(line=>line.weakNumbers&&source.text.includes(line.text))){
-     delete extracted.values[name];
-     delete extracted.evidence[name];
-     extracted.warnings.push('A number was unclear in the scan. Check the fields left blank against the original.');
-    }
-   }
-   values=extracted.values;
-  }else{
-   if(file.size>2*1024*1024)throw Error('Choose a CSV under 2 MB');
-   values=AMPFinance.documentFields(await file.text(),input.dataset.financeDocument);
-  }
+ try{
+  if(AMPFinancePdfReader.isPdf(file))throw Error('Use a CSV template for mortgage statements, or enter the figures below.');
+  if(file.size>2*1024*1024)throw Error('Choose a CSV under 2 MB');
+  const values=AMPFinance.documentFields(await file.text(),'mortgage');
   if(!isCurrent()||ui.restoreBusy)return;
-  if(evidenceRegion)clearPayslip();
   for(const [name,value] of Object.entries(values)){
    const field=form.elements[name];
    field.value=field.type==='number'&&value!==''
     ?String(name==='rate'?Number(value.replace(/%$/,'')):AMPFinance.parseMoney(value)/100):value;
   }
-  modal.pdfReview=pdf;
-  if(evidenceRegion)evidenceRegion.innerHTML=pdf?AMPFinanceUI.payslipEvidence(extracted):'';
   toast('Review the figures before saving');
- }catch(error){
-  if(!isCurrent()||ui.restoreBusy)return;
-  if(evidenceRegion&&AMPFinancePdfReader.isPdf(file)){
-   clearPayslip();
-   modal.pdfReview=true;
-   evidenceRegion.innerHTML=AMPFinanceUI.payslipEvidence({values:{},evidence:{},warnings:[error.message+' Enter the figures from the original before saving.']});
-  }
-  toast(error.message);
- }finally{
-  if(isCurrent()){modal.reading=false;submit.disabled=false;}
- }
+ }catch(error){if(isCurrent()&&!ui.restoreBusy)toast(error.message);}
+ finally{if(isCurrent()){modal.reading=false;submit.disabled=false;}}
 }
 function financeAccountant() {
  const year=ui.financeYear,finance=financeData(),rows=AMPTaxUI.records(property,year),settings=tax.years[year]||{};
@@ -705,12 +700,13 @@ function handleTaxSubmit(event){
 }
 // App startup
 $('#main').addEventListener('click',handleAction);
+$('#main').addEventListener('change',event=>{if(event.target.dataset.financeAuto)importFinanceFile(event.target)});
 $('#desktopNav').addEventListener('click',handleAction);
 $('#mobileNav').addEventListener('click',handleAction);
 $('.topbar').addEventListener('click',handleAction);
 $('#modal').addEventListener('click',handleAction);
 document.addEventListener('submit',handleSubmit);
-$('#modal').addEventListener('change',event=>{if(event.target.dataset.financeDocument)readFinanceDocument(event.target)});
+$('#modal').addEventListener('change',event=>{if(event.target.dataset.financeDocument==='mortgage')readMortgageCsv(event.target)});
 $('#modal').addEventListener('click',e=>{if(e.target.id==='modal')closeModal()});
 $('#modal').addEventListener('close',()=>{ui.modal=null});
 $('#achievementDialog').addEventListener('click',e=>{if(e.target.closest('[data-action="closeAchievement"]')||e.target.id==='achievementDialog')$('#achievementDialog').close()});

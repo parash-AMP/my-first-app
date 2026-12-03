@@ -24,6 +24,8 @@
     taxCode: 'Tax code'
   };
   const required = ['employer','date','taxableYtd','payeYtd'];
+  const repeatNotice = ' was printed more than once with the same value.';
+  const repeatWarnings = new Set(Object.values(fields).map(label=>label+repeatNotice));
   const clean = value => value.normalize('NFKC').replace(/\s+/g,' ').trim();
   const valueAfter = expression => new RegExp(`^(?:${expression})(?=$|\\s|[:=])\\s*(?:[:=]\\s*)?(.*)$`, 'i');
   const units = String.raw`(?:\s*\((?:£|GBP)\))?`;
@@ -117,6 +119,12 @@
     return {text:header.text,left:header.x-3,right:right-3,lastY:header.y};
   }
 
+  function sourceEvidence(line,text=line.text,otherLine) {
+    const source={page:line.page,text};
+    if (line.weakNumbers||otherLine?.weakNumbers) source.weakNumbers=true;
+    return source;
+  }
+
   function tableAmountsBelow(line,columns,next) {
     if(next?.page!==line.page)return [];
     const below=positionedColumns(next);
@@ -128,7 +136,7 @@
         &&column.y>label.y&&column.y-label.y<=24);
       const raw=inColumn.length===1?clean(inColumn[0].text):'';
       if(!fieldValue(match[0],raw))return [];
-      return [{field:match[0],raw,source:{page:line.page,text:label.text+' · '+raw}}];
+      return [{field:match[0],raw,source:sourceEvidence(line,label.text+' · '+raw,next)}];
     });
   }
 
@@ -153,7 +161,7 @@
       if (!Number.isInteger(line?.page) || line.page<1 || typeof line.text!=='string') continue;
       if (line.page!==previousPage) table=panel=null;
       previousPage=line.page;
-      const source = {page:line.page,text:line.text};
+      const source = sourceEvidence(line);
       const columns = positionedColumns(line);
       const spaced = columns.length?columns.map(column=>column.text).join('  '):line.text;
       const row = clean(spaced);
@@ -174,7 +182,7 @@
         const text=clean(columns.filter(column=>column.x>=panel.left&&column.right<=panel.right).map(column=>column.text).join(' '));
         const match=tableLabels.find(([,pattern])=>pattern.test(text));
         if(match&&match[0]!=='pension'&&!fixedPeriodLabels.some(([,pattern])=>pattern.test(text))){
-          collect(match[0],{page:line.page,text:panel.text+' · '+text},text.match(match[1])[1]);
+          collect(match[0],sourceEvidence(line,panel.text+' · '+text),text.match(match[1])[1]);
         }
         if(match||unrelatedTableRows.test(text))panel.lastY=columns[0].y;
         else if(text)panel=null;
@@ -229,7 +237,7 @@
         const [{value,source,count}]=variants.values();
         values[field]=value;
         evidence[field]=source;
-        if (count>1) warnings.push(label + ' was printed more than once with the same value.');
+        if (count>1) warnings.push(label + repeatNotice);
       } else if (required.includes(field)) warnings.push(label + ' was not identified. Check and enter it manually.');
     }
     if (['employer','date'].some(field=>candidates.get(field)?.size>1)) {
@@ -239,5 +247,64 @@
     return {values,evidence,warnings};
   }
 
-  return {parse};
+  const blocked = reason => ({ok:false,status:'blocked',reason});
+  const pennies = value => Math.round(Number(value)*100);
+  const employerKey = value => value.toLowerCase().trim().replace(/\s+/g,' ');
+
+  function autoValues(input,finance) {
+    const values={};
+    const labels={...fields,annualPay:'Expected annual taxable pay',annualPaye:'Expected annual PAYE Income Tax'};
+    for (const [field,label] of Object.entries(labels)) {
+      const raw=input?.[field];
+      if (raw===undefined||raw===null||raw==='') {
+        if (required.includes(field)) return blocked('The document did not clearly identify '+label.toLowerCase()+'.');
+        continue;
+      }
+      const value=typeof raw==='string'?fieldValue(field,clean(raw)):'';
+      if (!value) return blocked('The document did not provide a valid value for '+label.toLowerCase()+'.');
+      values[field]=value;
+    }
+    if (pennies(values.payeYtd)>pennies(values.taxableYtd)) {
+      return blocked('PAYE to date is higher than taxable pay to date. Check that the document contains the correct totals.');
+    }
+    for (const [annual,ytd] of [['annualPay','taxableYtd'],['annualPaye','payeYtd']]) {
+      if (values[annual]!==undefined&&pennies(values[annual])<pennies(values[ytd])) {
+        return blocked(labels[annual]+' is below the corresponding figure to date.');
+      }
+    }
+
+    const existing=finance.payslips.find(row=>row.date===values.date&&employerKey(row.employer)===employerKey(values.employer));
+    if (!existing) return {ok:true,values};
+    const moneyFields=['taxableYtd','payeYtd','pension','annualPay','annualPaye'];
+    const identical=moneyFields.every(field=>values[field]===undefined||existing[field]===pennies(values[field]))
+      && (values.taxCode===undefined||existing.taxCode===values.taxCode);
+    if (identical) return {ok:false,status:'duplicate',reason:'This payslip is already saved.'};
+    return blocked('A payslip for this employer and pay date already has different figures. The saved payslip has been retained.');
+  }
+
+  function autoEntry(extracted,finance,{uncertainScan=false}={}) {
+    const {values:printed={},evidence={},warnings=[]}=extracted||{};
+    const values={};
+    const pages=new Set();
+    for (const field of Object.keys(fields)) {
+      if (!Object.hasOwn(printed,field)) {
+        if (required.includes(field)) return blocked('The PDF did not clearly identify '+fields[field].toLowerCase()+'.');
+        continue;
+      }
+      const source=evidence[field];
+      if (!Number.isInteger(source?.page)||source.page<1||typeof source.text!=='string'||!source.text.trim()) {
+        return blocked('The PDF did not provide clear source evidence for '+fields[field].toLowerCase()+'.');
+      }
+      if (source.weakNumbers||uncertainScan) {
+        return blocked('The scan did not clearly show '+fields[field].toLowerCase()+'. Try the original or a sharper copy.');
+      }
+      values[field]=printed[field];
+      pages.add(source.page);
+    }
+    if (pages.size!==1) return blocked('The figures came from different pages. Use a PDF with one complete payslip on one page.');
+    if (warnings.some(warning=>!repeatWarnings.has(warning))) return blocked('The PDF contains figures that could not be verified.');
+    return autoValues(values,finance);
+  }
+
+  return {parse,autoEntry,autoValues};
 });

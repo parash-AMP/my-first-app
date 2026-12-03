@@ -19,7 +19,10 @@
   const optional = (value, check) => value === null || check(value);
   const identifier = value => text(value,180) || (typeof value === 'number' && Number.isFinite(value));
   const key = (...parts) => JSON.stringify(parts);
-  const rowKey = row => key(normal(row.account), row.date, normal(row.description), row.amount, row.occurrence);
+  const fingerprintParts = row => [row.date,normal(row.description),row.amount,row.occurrence];
+  const rowKey = row => key(normal(row.account), ...fingerprintParts(row));
+  const statementAccount = account => /^bank statement · [0-9a-f]{6,44}$/.test(normal(account));
+  const unknownStatementAccount = account => normal(account)==='bank statement';
   const taxYear = date => String(Number(date.slice(0,4)) - Number(date.slice(5) < '04-06'));
   const periodKey = row => key(normal(row.employer),row.date);
   const mortgageKey = row => key(row.propertyId,row.date);
@@ -50,6 +53,13 @@
         const id = identity(row);
         if (seen.has(id)) fail('Duplicate finance ' + name + ' record');
         seen.add(id);
+      }
+    }
+    if(value.autoAccountClaims!==undefined){
+      if(!Array.isArray(value.autoAccountClaims)||value.autoAccountClaims.length>value.rows.length)fail('Invalid statement account claims');
+      const originals=new Set(value.rows.filter(row=>!statementAccount(row.account)).map(rowKey));
+      for(const claim of value.autoAccountClaims){
+        if(!claim||typeof claim.account!=='string'||!statementAccount(claim.account)||!originals.delete(claim.legacyKey))fail('Invalid statement account claim');
       }
     }
     return value;
@@ -113,6 +123,23 @@
     return result;
   }
 
+  function statementDateOrder(rows,column) {
+    let uk=true,us=true;
+    const supported=(date,order)=>{
+      try{parseDate(date,order);return true;}
+      catch{return false;}
+    };
+    for(const row of rows){
+      const value=row[column];
+      const dmy=supported(value,'dmy'),mdy=supported(value,'mdy');
+      if(!dmy&&!mdy)continue; // The import reports the invalid date with its row number.
+      uk&&=dmy;
+      us&&=mdy;
+    }
+    if(!uk&&!us)fail('This CSV contains conflicting UK and US date orders');
+    return uk?'dmy':'mdy';
+  }
+
   function suggestion(description, amount) {
     const name=normal(description);
     if (amount>0) {
@@ -131,6 +158,13 @@
     return 'Other';
   }
 
+  function lenderMatchesDescription(lender,description) {
+    const words=value=>normal(value).replace(/[^a-z0-9]+/g,' ').trim();
+    const name=words(lender);
+    const generic=['bank','lender','mortgage','mortgages','building society','credit','finance','loan','loans'];
+    return name.length>=4&&!generic.includes(name)&&(' '+words(description)+' ').includes(' '+name+' ');
+  }
+
   function pdfSuggestion(property,finance,row) {
     if(!Number.isSafeInteger(row.amount)||!row.amount||!text(row.description,180))return {category:'Other',propertyName:''};
     const description=normal(row.description);
@@ -145,8 +179,8 @@
     const lenderMatches=property.properties.filter(p=>{
       const statement=finance.mortgages.filter(r=>String(r.propertyId)===String(p.id)).sort((a,b)=>b.date.localeCompare(a.date))[0];
       const expected=statement?.payment??Math.round(Number(p.payment)*100);
-      const lender=normal(String(statement?.lender||p.lender||''));
-      return expected===Math.abs(row.amount)&&lender.length>=4&&description.includes(lender);
+      const lender=String(statement?.lender||p.lender||'');
+      return expected===Math.abs(row.amount)&&lenderMatchesDescription(lender,description);
     });
     if(category==='Other'&&lenderMatches.length)category='Mortgage payment';
     const propertyIds=new Set(history.filter(r=>r.scope==='property')
@@ -173,11 +207,12 @@
     const direction=find('debitcredit','creditdebit','moneydirection','direction','transactiontype','type');
     const currency=find('currency','currencycode','transactioncurrency');
     if (date<0||description<0||(amount<0&&debit<0&&credit<0)) fail('CSV needs Date, Description and Amount, or Money in and Money out columns');
+    const dateOrder=order==='auto'?statementDateOrder(rows,date):order;
     const counts=new Map(), imported=[];
     for (const [index,row] of rows.entries()) {
       try {
         if (currency>=0 && row[currency] && row[currency].toUpperCase()!=='GBP') fail('Only GBP statements are supported');
-        const day=parseDate(row[date],order);
+        const day=parseDate(row[date],dateOrder);
         const label=row[description].slice(0,180);
         if (!label) fail('Missing description');
         const inValue=credit>=0&&row[credit]?parseMoney(row[credit]):0;
@@ -243,6 +278,64 @@
       return {category,destination:'personal',reason:'Uses your Everyday spending default'};
     }
     return {category,destination:''};
+  }
+
+  function autoStatement(property,finance,draft,makeId) {
+    const entries=[], byFingerprint=new Map(), exact=new Set(), reservedLinks=new Set();
+    const accountClaims=new Map((finance.autoAccountClaims||[]).map(claim=>[claim.legacyKey,normal(claim.account)]));
+    let unresolved=0, unassigned=0, claimsAdded=0;
+    const remember=row=>{
+      const identity=rowKey(row), fingerprint=key(...fingerprintParts(row));
+      exact.add(identity);
+      if(!byFingerprint.has(fingerprint))byFingerprint.set(fingerprint,[]);
+      byFingerprint.get(fingerprint).push({identity,account:normal(row.account)});
+    };
+    finance.rows.forEach(remember);
+    for(const candidate of draft){
+      if(!candidate||candidate.reason||!text(candidate.account,60)||!validDate(candidate.date)||
+        !text(candidate.description,180)||!pence(candidate.amount)||!candidate.amount||
+        !Number.isInteger(candidate.occurrence)||candidate.occurrence<1){
+        unresolved++;
+        continue;
+      }
+      // The extracted source line is temporary review evidence, not a record
+      // field. Keep only the transaction values on successful import.
+      const {account,date,description,amount,occurrence}=candidate;
+      const row={account,date,description,amount,occurrence};
+      const identity=rowKey(row), previous=byFingerprint.get(key(...fingerprintParts(row)))||[];
+      let duplicate=exact.has(identity);
+      if(!duplicate&&statementAccount(account)){
+        const identified=record=>statementAccount(record.account)?record.account:accountClaims.get(record.identity);
+        const hasSame=previous.some(record=>identified(record)===normal(account));
+        if(hasSame)duplicate=true;
+        else if(previous.length===1&&!identified(previous[0])){
+          accountClaims.set(previous[0].identity,normal(account));
+          claimsAdded++;
+          duplicate=true;
+        }
+      }
+      if(!duplicate&&unknownStatementAccount(account)){
+        if(previous.length===1)duplicate=true;
+        else if(previous.length>1){unresolved++;continue;}
+      }
+      if(duplicate){entries.push({row,destination:'skip'});continue;}
+      let {category,destination}=statementPlacement(property,finance,row,'review');
+      if(destination.startsWith('link:')){
+        if(reservedLinks.has(destination))destination='';
+        else reservedLinks.add(destination);
+      }
+      if(!categories.includes(category)||category==='Mortgage payment'&&amount>0||
+        (category==='Rent received'||category==='Employment income')&&amount<0)category='Other';
+      if(category==='Employment income')destination='personal';
+      if(!destination||destination==='personal'){
+        if(['Mortgage payment','Rent received'].includes(category))unassigned++;
+        destination='personal';
+      }
+      entries.push({row,destination,category});
+      remember(row);
+    }
+    const state=claimsAdded?{...finance,autoAccountClaims:[...accountClaims].map(([legacyKey,account])=>({legacyKey,account}))}:finance;
+    return {...applyStatement(property,state,entries,makeId),unresolved,unassigned,claimsAdded};
   }
 
   function reviewPdfRows(draft,data) {
@@ -405,5 +498,5 @@
     return [...latest.values()];
   }
 
-  return {empty,validate,categories,parseMoney,validDate,taxYear,rowKey,statement,pdfSuggestion,statementPlacement,matchingTransactions,reviewPdfRows,applyStatement,ledger,timeline,recurring,documentFields,upsertDocument,payroll};
+  return {empty,validate,categories,parseMoney,validDate,taxYear,rowKey,statement,pdfSuggestion,statementPlacement,matchingTransactions,reviewPdfRows,applyStatement,autoStatement,ledger,timeline,recurring,documentFields,upsertDocument,payroll};
 });
