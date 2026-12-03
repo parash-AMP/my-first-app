@@ -243,3 +243,22 @@ test('headerless signed rows reconcile to both independent printed subtotals',()
  assert.deepEqual(mismatch.rows,[]);
  assert.equal(mismatch.unresolved.length,2);
 });
+
+test('ignores tiny text-layer separators and dates outside the bank transaction columns',()=>{
+ const withMarkers=(...cells)=>{
+   const row=at(...cells);
+   return {
+     text:row.items.map(item=>item.text+'.').join(' '),
+     items:row.items.flatMap(item=>[item,{text:'.',x:item.x+item.width,width:0.014}])
+   };
+ };
+ const result=bank.statement(page(
+   withMarkers(['Date',20],['Details',99],['Paid out',300],['Paid in',380],['Balance',465]),
+   withMarkers(['Opening balance',99],['100.00',468]),
+   withMarkers(['05/11/2026',20],['Example Grocer',99],['5.00',305],['95.00',468]),
+   withMarkers(['06/11/2026',20],['Example employer payroll',99],['20.00',380],['115.00',468]),
+   withMarkers(['30/11/2026',310],['Statement issued on this date',400])),options);
+ assert.deepEqual(result.rows.map(row=>[row.description,row.amount]),[['Example Grocer',-500],['Example employer payroll',2000]]);
+ assert.equal(result.reconciliation.verifiedRows,2);
+ assert.deepEqual(result.unresolved,[]);
+});

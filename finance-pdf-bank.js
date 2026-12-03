@@ -82,9 +82,13 @@
 
   function flatten(pages) {
     return pages.flatMap((page,index)=>page.lines.map((line,lineIndex)=>{
-      const items=typeof line==='string'?[]:(line.items||[]).filter(item=>typeof item.text==='string'&&Number.isFinite(item.x))
+      const sourceItems=typeof line==='string'?[]:(line.items||[]).filter(item=>typeof item.text==='string'&&Number.isFinite(item.x))
         .map(item=>({...item,text:item.text.trim(),width:Number.isFinite(item.width)?item.width:0})).filter(item=>item.text).sort((a,b)=>a.x-b.x);
-      const text=(typeof line==='string'?line:line.text||items.map(item=>item.text).join(' ')).replace(/[\u00a0\u202f]/g,' ').replace(/−/g,'-').trim();
+      // Some digital statements put a near-zero-width period after each cell
+      // in the text layer. It is not part of the visible value.
+      const items=sourceItems.filter(item=>item.text!=='.'||item.width>0.1);
+      const printed=typeof line==='string'?line:items.length===sourceItems.length?line.text:'';
+      const text=(printed||items.map(item=>item.text).join(' ')).replace(/[\u00a0\u202f]/g,' ').replace(/−/g,'-').trim();
       return {page:page.page??index+1,line:lineIndex+1,text,items,y:items[0]?.y};
     })).filter(line=>line.text);
   }
@@ -114,7 +118,8 @@
     if(Object.hasOwn(columns,'amount')&&(Object.hasOwn(columns,'debit')||Object.hasOwn(columns,'credit')))return null;
     const narrative=raw.match(/\b(?:description|details|narrative|particulars|counterparty|payee|merchant)\b/i);
     const descriptionX=narrative&&spans.find(span=>span.to>narrative.index)?.item.x;
-    return {columns,order:order.sort((a,b)=>a.index-b.index).map(hit=>hit.role),descriptionX};
+    const dateHeader=spans.find(span=>/^(?:(?:transaction|booking|posting|value)\s+)?date\b/i.test(span.item.text));
+    return {columns,order:order.sort((a,b)=>a.index-b.index).map(hit=>hit.role),descriptionX,dateX:dateHeader?.item.x};
   }
 
   function amountFor(raw) {
@@ -463,11 +468,13 @@
       }
       if(printedSubtotal(line,totals)||total.test(line.text)){lastDate=null;continue;}
       const rawDate=line.text.match(startsDate)?.[1];
-      if(rawDate&&rawDate!==line.text&&!tokens(line.text).length&&numericContinuation(line,lines[index+1],layout)){
+      let numberLine=tokens(line.text).length>0;
+      if(rawDate&&!numberLine&&Number.isFinite(layout?.dateX)&&Math.abs(line.items[0]?.x-layout.dateX)>60)continue;
+      if(rawDate&&rawDate!==line.text&&!numberLine&&numericContinuation(line,lines[index+1],layout)){
         const continuation=lines[++index];
         line={...line,y:continuation.y,text:line.text+' '+continuation.text,items:[...line.items,...continuation.items]};
+        numberLine=true;
       }
-      const numberLine=tokens(line.text).length>0;
       if(!numberLine){
         // Some banks print the date alone above a group of transactions.
         if(rawDate===line.text&&layout)lastDate=dateFor(rawDate,order,period);
