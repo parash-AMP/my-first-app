@@ -330,3 +330,37 @@ test('achievement storage keys must remain separate from every other persisted m
   await assert.rejects(env.api.restore(incoming,{storageKeys:{...keys,achievements:'property'}}),/Invalid storage keys/);
   assert.equal(env.control.writes,0);assert.equal(env.control.docWrites,0);
 });
+
+test('planner tasks round-trip and older backups preserve the current task list',async()=>{
+  const task={id:'task-1',title:'Plan the day',date:'2026-12-03',time:'09:15',duration:30,done:true,extra:'keep'};
+  const original=base();
+  original.app.tasks=[task];
+  const env=environment(original);
+  const exported=await env.api.exportPayload(original);
+  assert.deepEqual(exported.app,original.app);
+  for(const version of [1,2,3]){
+    const legacy=structuredClone(exported);
+    legacy.format='amp-backup-v'+version;
+    delete legacy.app.tasks;
+    if(version===1)delete legacy.tax;
+    const restored=await env.api.restore(legacy,{storageKeys:keys});
+    assert.deepEqual(restored.app,original.app);
+  }
+  const explicitEmpty=structuredClone(exported);
+  explicitEmpty.app.tasks=[];
+  await env.api.restore(explicitEmpty,{storageKeys:keys});
+  assert.deepEqual((await env.api.readRecovery()).app.tasks,[task]);
+  await env.api.restore(exported,{storageKeys:keys});
+  assert.deepEqual(JSON.parse(env.map.get(keys.app)),original.app);
+});
+
+test('invalid planner tasks fail restore before storage writes',async()=>{
+  const task={id:'task-1',title:'Plan the day',date:'2026-12-03',time:'09:15',duration:30,done:true};
+  for(const tasks of [[task,task],[{...task,date:'2026-02-30'}],[{...task,time:'24:00'}],[{...task,duration:-1}],[{...task,done:'true'}],null]){
+    const payload=base(),env=environment();
+    payload.app.tasks=tasks;
+    await assert.rejects(env.api.restore(payload,{storageKeys:keys}));
+    assert.equal(env.control.writes,0);
+    assert.equal(env.control.docWrites,0);
+  }
+});

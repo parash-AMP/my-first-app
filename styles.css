@@ -17,3 +17,61 @@
 .profile-utility{border:0;background:transparent;padding:0;border-radius:50%;display:grid;place-items:center;flex:none}.profile-avatar{position:relative;display:grid;place-items:center;flex:none;width:88px;height:88px;overflow:hidden;border-radius:50%;background:#e6f3e8;color:#265c43;font-size:25px;font-weight:750;letter-spacing:-.04em}.profile-avatar img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}.profile-avatar img[hidden],.property-thumbnail img[hidden],.property-photo-card img[hidden]{display:none!important}.profile-avatar-small{width:39px;height:39px;font-size:13px;border:1px solid #d9e8dc}.profile-avatar-hero{width:150px;height:150px;border:5px solid #ffffff25;box-shadow:0 12px 35px #071f2430;font-size:40px}.hero-avatar-button{background:transparent;border:0;padding:0;border-radius:50%;position:relative;flex:none;z-index:1}.hero-profile-link{display:inline-flex;align-items:center;gap:7px;margin-top:19px;padding:0;border:0;color:#dcf1e3;background:transparent;font-size:12px;font-weight:650}.hero-profile-link svg{width:15px;height:15px}.profile-editor{display:flex;align-items:center;gap:20px;margin:8px 0 25px}.profile-editor .brief-note{margin:0 0 12px;line-height:1.6}.profile-avatar-editor{width:100px;height:100px}.profile-read-error{margin-top:12px!important;font-size:12px!important}.property-summary{display:flex;align-items:flex-start;gap:17px;min-width:0}.property-summary>div{min-width:0;overflow-wrap:anywhere}.property-thumbnail{position:relative;display:block;flex:none;width:104px;height:92px;background:#edf2ec;border-radius:13px;overflow:hidden}.property-thumbnail img{width:100%;height:100%;object-fit:cover;display:block}.property-heading-actions{display:flex;flex-wrap:wrap;gap:8px;flex:none}.property-photo-card{position:relative;overflow:hidden;margin:0 0 22px;border:1px solid var(--border);border-radius:var(--radius);background:#edf2ec;min-height:120px}.property-photo-card>img{display:block;width:100%;max-height:340px;aspect-ratio:2.8;object-fit:cover}.property-photo-card figcaption{background:#fff;padding:13px 17px;display:flex;justify-content:space-between;align-items:center;gap:12px}.property-photo-card figcaption>span{font-size:13px;font-weight:650;overflow-wrap:anywhere}.photo-unavailable:after{content:'Photo unavailable';display:grid;place-items:center;min-height:60px;font-size:11px;color:#728378}.profile-avatar.photo-unavailable:after{display:none}
 @media(max-width:760px){.profile-avatar-hero{width:90px;height:90px;border-width:3px;font-size:26px}.welcome-hero:has(.hero-avatar-button){align-items:flex-start;gap:12px}.welcome-hero:has(.hero-avatar-button)>div:first-child{flex:1;min-width:0}.welcome-hero:has(.hero-avatar-button) h1{font-size:clamp(25px,7vw,34px);overflow-wrap:anywhere}.hero-avatar-button{margin-top:5px}.profile-editor{gap:15px;align-items:flex-start}.profile-avatar-editor{width:78px;height:78px}.property-heading-actions .outline-btn{font-size:12px;padding:9px 11px}.property-heading-actions{max-width:130px}.property-thumbnail{width:78px;height:80px}.property-summary{gap:12px}.property-photo-card>img{aspect-ratio:1.7;max-height:260px}.property-photo-card figcaption{align-items:flex-start;flex-direction:column}.top-right{gap:11px}}
 @media(max-width:390px){.profile-avatar-hero{width:70px;height:70px}.welcome-hero:has(.hero-avatar-button){padding:22px}.profile-editor{flex-direction:column}.property-summary{gap:9px}.property-thumbnail{width:64px;height:74px}}
+
+/* Daily planner */
+.planner-card,.planner-glance{margin:0 0 16px;min-width:0;padding:18px 20px;background:#faf9ff;border-color:#e8e4f5}
+.planner-heading{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:10px}
+.planner-heading h2,.planner-glance h2{font-size:21px;margin:0;letter-spacing:-.035em;color:#252541}
+.planner-heading h2{display:flex;align-items:center;gap:9px;min-width:0}
+.planner-heading h2 svg{color:#6552aa;width:21px;height:21px}
+.planner-progress{flex:none;min-width:78px;text-align:right;color:#625d78;font-size:12px;font-weight:650}
+.planner-track{height:6px;background:#e1deed;border-radius:99px;overflow:hidden;margin-top:6px}
+.planner-track span{display:block;height:100%;background:#7660cb;border-radius:99px;transition:width .2s ease}
+.planner-date-row{display:flex;align-items:center;justify-content:center;gap:10px;color:#5b5870;font-size:12px;margin:0 0 9px}
+.planner-nav,.planner-today{border:0;background:transparent;color:#6552aa;min-width:32px;min-height:32px;display:grid;place-items:center;padding:4px}
+.planner-today{font-weight:700}
+.planner-add{display:flex;align-items:center;gap:10px;width:100%;text-align:left;background:white;border:1px solid #e3def3;border-radius:15px;color:#6a6383;padding:12px 14px;min-height:46px;font-size:15px;margin-bottom:6px}
+.planner-add svg,.planner-stats svg{color:#7660cb}
+.planner-row{display:grid;grid-template-columns:54px 12px 34px minmax(0,1fr) 40px;align-items:center;column-gap:9px;min-height:59px;position:relative}
+.planner-time{font-size:12px;font-weight:700;font-variant-numeric:tabular-nums;text-align:center;border-radius:99px;padding:7px 2px;background:#eeeaf9;color:#514280}
+.planner-node{position:relative;justify-self:center;width:9px;height:9px;border:2px solid #a69ac8;background:#faf9ff;border-radius:50%;z-index:1}
+.planner-row:not(:last-child)::after{content:'';position:absolute;left:68px;top:50%;height:100%;width:2px;background:#e1dcec}
+.planner-check,.planner-edit{display:grid;place-items:center;width:34px;height:40px;border:0;background:transparent;border-radius:10px;color:#6552aa;z-index:2}
+.planner-check{position:relative}
+.planner-check::before{content:'';position:absolute;width:21px;height:21px;border:1.7px solid #8f82b6;border-radius:6px}
+.planner-check svg{width:16px;height:16px;z-index:1;color:white;stroke-width:2.5}
+.planner-edit{width:40px;background:#eeebf7}
+.planner-edit svg{width:17px;height:17px}
+.planner-task-title{font-size:15px;line-height:1.3;font-weight:650;overflow-wrap:anywhere;color:#252541}
+.planner-task-title small{display:block;font-size:11px;font-weight:500;margin-top:3px;color:#777389}
+.planner-row.is-done .planner-check::before,.planner-row.is-done .planner-node{background:#4a996c;border-color:#4a996c}
+.planner-row.is-done .planner-time{background:#e4f2e9;color:#36794f}
+.planner-row.is-done .planner-task-title{text-decoration:line-through;color:#85818d}
+.planner-empty{margin:15px 0 4px;color:#777389;font-size:13px;text-align:center}
+.planner-glance{background:#fff;border-color:var(--border)}
+.planner-glance h2{margin-bottom:15px}
+.planner-stats{display:grid;grid-template-columns:repeat(3,minmax(0,1fr))}
+.planner-stats>div{display:grid;grid-template-columns:20px minmax(0,1fr);align-items:center;gap:4px 6px;padding:0 10px;border-right:1px solid #e9e7ee}
+.planner-stats>div:first-child{padding-left:0}
+.planner-stats>div:last-child{border-right:0;padding-right:0}
+.planner-stats svg{width:19px;height:19px}
+.planner-stats strong{font-size:17px;color:#252541;line-height:1.2;overflow-wrap:anywhere}
+.planner-stats small{grid-column:2;font-size:11px;line-height:1.3;color:#777389}
+
+/* Keep the native date controls within the review form on mobile Safari. */
+.discipline-review .review-controls .form-field{min-width:0;flex:1 1 160px}
+.discipline-review .review-controls input[type="date"],.discipline-review .review-controls select{display:block;width:100%;max-width:100%;min-width:0;height:48px;min-height:48px;padding:0 12px;box-sizing:border-box;border-radius:12px;-webkit-appearance:none;appearance:none;background-color:#fff;color:#183b2e;text-align:left}
+.discipline-review .review-controls input[type="date"]::-webkit-date-and-time-value{text-align:left;min-height:1.2em}
+.discipline-review .review-controls select{appearance:auto;-webkit-appearance:menulist}
+@media(max-width:760px){
+ .planner-card,.planner-glance{padding:15px 13px}
+ .planner-heading h2,.planner-glance h2{font-size:19px}
+ .planner-row{column-gap:5px;grid-template-columns:49px 10px 34px minmax(0,1fr) 36px}
+ .planner-row:not(:last-child)::after{left:58px}
+ .planner-edit{width:36px}
+ .planner-task-title{font-size:14px}
+ .planner-stats>div{padding:0 7px;gap:4px}
+ .planner-stats strong{font-size:15px}
+ .planner-stats small{font-size:10px}
+ .discipline-review .review-controls .form-field{flex:1 1 100%;width:100%}
+}

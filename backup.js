@@ -35,6 +35,15 @@
     const app = result.app, property = result.property;
     requireValue(object(app) && object(property), 'Missing AMP records');
     records(app.habits, 'habits'); records(app.goals, 'goals'); records(app.cases, 'cases');
+    // Older exports may omit planner tasks.
+    if (Object.prototype.hasOwnProperty.call(app,'tasks')) {
+      records(app.tasks,'planner tasks');
+      for (const task of app.tasks) {
+        const date=typeof task.date==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(task.date)?new Date(task.date+'T00:00:00Z'):null;
+        requireValue(typeof task.title==='string'&&task.title.trim().length>0&&task.title.length<=120&&date&&!Number.isNaN(date.getTime())&&date.toISOString().slice(0,10)===task.date&&typeof task.time==='string'&&/^([01]\d|2[0-3]):[0-5]\d$/.test(task.time)&&Number.isInteger(task.duration)&&task.duration>=0&&task.duration<=1440&&typeof task.done==='boolean','Invalid planner task');
+      }
+    }
+
     requireValue(object(app.checks), 'Invalid habit checkmarks');
     for (const values of Object.values(app.checks)) {
       requireValue(object(values) && Object.values(values).every(value => typeof value === 'boolean'), 'Invalid habit checkmarks');
@@ -239,6 +248,7 @@
       const rawStorage=Object.fromEntries(['app','property','tax','personalization','achievements'].map(name=>[name,{key:keys[name],value:env.localStorage.getItem(keys[name])}]));
       const parseCurrent=(name,fallback)=>rawStorage[name].value===null?fallback:JSON.parse(rawStorage[name].value);
       const records={app:parseCurrent('app',{version:1,habits:[],checks:{},goals:[],cases:[]}),property:parseCurrent('property',{properties:[],transactions:[]}),tax:parseCurrent('tax',{version:1,years:{}}),personalization:parseCurrent('personalization',profileDefaults()),achievements:parseCurrent('achievements',achievementDefaults())};
+      if(!Object.prototype.hasOwnProperty.call(payload.app,'tasks')&&Object.prototype.hasOwnProperty.call(records.app,'tasks'))payload.app.tasks=clone(records.app.tasks);
       const assets=await readAssets(),snapshot={id:'latest',format:'amp-recovery-v2',createdAt:new Date().toISOString(),rawStorage,records,...assets};
       // Verify that the current records can be exported completely before retaining them as recovery.
       await serializeSnapshot(snapshot);
