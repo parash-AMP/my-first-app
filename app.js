@@ -32,7 +32,7 @@ function save(){
  if(ui.restoreBusy){toast('Wait for the current backup operation to finish.');return false}
  if(loadErrors.length){toast('Saving stopped: existing '+loadErrors.join(' and ')+' data could not be read. Keep this browser data and seek recovery help.');return false}
  let oldApp,oldProperty;
- try{oldApp=localStorage.getItem(AMP_KEY);oldProperty=localStorage.getItem(PROPERTY_KEY);localStorage.setItem(AMP_KEY,JSON.stringify(app));localStorage.setItem(PROPERTY_KEY,JSON.stringify(property));return true}
+ try{oldApp=localStorage.getItem(AMP_KEY);oldProperty=localStorage.getItem(PROPERTY_KEY);localStorage.setItem(AMP_KEY,JSON.stringify(app));localStorage.setItem(PROPERTY_KEY,JSON.stringify(property));scheduleCalendar();return true}
  catch(e){let rolledBack=true;try{if(oldApp!==undefined){if(oldApp===null)localStorage.removeItem(AMP_KEY);else localStorage.setItem(AMP_KEY,oldApp)}if(oldProperty!==undefined){if(oldProperty===null)localStorage.removeItem(PROPERTY_KEY);else localStorage.setItem(PROPERTY_KEY,oldProperty)}}catch(err){rolledBack=false}toast(rolledBack?'Could not save. Previous stored records were retained.':'Could not save or fully recover storage. Keep this browser data and seek recovery help.');return false}
 }
 const ui={page:'home',selectedDate:today(),calendarAnchor:startMonth(new Date()),calendarView:'month',goalId:null,goalTab:'journey',caseId:null,caseFilter:'active',propertyId:null,modal:null,taxOpen:false,taxYear:'2026',taxDirty:false};
@@ -158,6 +158,7 @@ function plannerWrite(change,message){
   if(localStorage.getItem(AMP_KEY)!==raw)throw Error('Records changed. Please retry.');
   localStorage.setItem(AMP_KEY,JSON.stringify(next));
   app=next;
+  scheduleCalendar();
  }catch(e){toast('Task not saved: '+e.message);return false}
  if(message)toast(message);
  return true;
@@ -228,11 +229,23 @@ case 'model':{title='Mortgage & valuation settings';let m=p?.model||{};body=`<p 
 case 'transaction':title='Add transaction';body=`<div class="form-grid">${choose('Property','propertyId',property.properties.map(p=>[p.id,p.name]),payload.id||property.properties[0]?.id||'')}${choose('Type','type',[['income','Income'],['expense','Expense']])}${choose('Category','category',['Rent received','Maintenance','Insurance','Council tax','Service charges','Utilities','Other'])}${field('Amount (£)','amount','number','','required min="0.01" step="0.01"')}${field('Date','date','date',today(),'required')}${field('Note','note','text','','maxlength="120"')}</div>`;submit='Add transaction';break;
 case 'case':{title=c?'Edit case':'Create an admin case';let options=[['','None'],...property.properties.map(p=>[p.id,p.name])];body=`<div class="form-grid"><div class="form-field wide">${field('Case title','title','text',c?.title||'','required maxlength="100"')}</div>${choose('Category','category',caseCategories,c?.category||'Other')}${choose('Status','status',Object.entries(caseStatuses),c?.status||'action')}${field('Organisation / contact','organisation','text',c?.organisation||'','maxlength="100"')}${field('Reference (optional)','reference','text',c?.reference||'','maxlength="100"')}${field('Next action','nextAction','text',c?.nextAction||'','maxlength="170"')}${field('Follow-up / deadline','due','date',c?.due||'')}${choose('Related property','propertyId',options,c?.propertyId||payload.propertyId||'')}${area('Background (optional)','description',c?.description)}</div>`;submit=c?'Save case':'Create case';break}
 case 'update':title='Add case update';body=`<div class="form-grid"><div class="form-field wide">${field('Update title','title','text','','required maxlength="100"')}</div>${area('What happened?','body','')}${field('Date','date','date',today(),'required')}</div>`;submit='Save update';break;
-case 'backup':title='Backup & privacy';form=false;body=`<div class="private-caution">${I('lock')} Your data currently stays in this browser on this device. It is not encrypted in browser storage or synced across devices. Anyone who has access to this unlocked browser profile may be able to read it.</div><div class="action-area"><button class="action-btn" data-action="exportAll">${I('download')} Export everything</button><button class="outline-btn" data-action="importMissing">${I('upload')} Add missing details</button><button class="outline-btn" data-action="importAll">${I('upload')} Replace everything from backup</button></div><p class="brief-note">Export includes your saved properties, transactions, habits, cases, goals, planner tasks, locally attached documents, tax settings, profile, photos and earned badges. Store the JSON file securely. New backups require this updated app to restore. Add missing details fills empty mortgage and tax fields while keeping newer activity. Replace everything is a full restore that replaces all current AMP data; check the backup before proceeding.</p><div class="action-area"><button class="outline-btn" data-action="exportRecovery">${I('download')} Download pre-restore recovery</button></div><p class="brief-note">Restore validates the backup and keeps a full recovery copy before replacing anything. If there is not enough storage for recovery, it stops. Download and verify an export before any app update.</p><div class="divider"></div><button class="danger-btn" data-action="eraseAll">${I('trash')} Erase all AMP data on this device</button>`;break;
+case 'calendarSync':{
+ const config=calendarConfig();
+ title='Apple Calendar sync';
+ if(config){
+  form=false;
+  body=`<p>AMP updates the hosted calendar when you save changes in this browser. Apple Calendar picks them up on its refresh schedule.</p><p>Keep the subscription link private. Use one AMP browser as the sync source.</p><div class="action-area"><a class="outline-btn" href="${E(config.feed.replace('https:','webcal:'))}">Subscribe in Apple Calendar</a><button class="outline-btn" data-action="syncCalendarNow">Sync now</button><button class="outline-btn" data-action="disconnectCalendar">Disconnect calendar</button></div>`;
+ }else{
+  body=`<p>Choose which entries to send to your hosted calendar. The other AMP records stay in this browser.</p><div class="form-grid"><div class="form-field wide">${field('Private subscription URL','calendarFeed','url','','required autocomplete="off"')}</div><div class="form-field wide">${field('Calendar write key','calendarWriteToken','password','','required autocomplete="off"')}</div>${Object.entries(calendarTypes).map(([key,label])=>`<label><input type="checkbox" name="${key}"> ${E(label)}</label>`).join('')}</div><p>Anyone with the subscription URL can read the selected entries. Keep it private.</p>`;
+  submit='Connect calendar';
+ }
+ break;
+}
+case 'backup':title='Backup & privacy';form=false;body=`<div class="private-caution">${I('lock')} AMP records stay in this browser on this device. Optional calendar sync sends only the selected calendar entries. Browser storage is not encrypted. Anyone who has access to this unlocked browser profile may be able to read it.</div><div class="action-area"><button class="outline-btn" data-action="calendarSync">${I('calendar')} Apple Calendar sync</button><button class="action-btn" data-action="exportAll">${I('download')} Export everything</button><button class="outline-btn" data-action="importMissing">${I('upload')} Add missing details</button><button class="outline-btn" data-action="importAll">${I('upload')} Replace everything from backup</button></div><p class="brief-note">Export includes your saved properties, transactions, habits, cases, goals, planner tasks, locally attached documents, tax settings, profile, photos and earned badges. Store the JSON file securely. New backups require this updated app to restore. Add missing details fills empty mortgage and tax fields while keeping newer activity. Replace everything is a full restore that replaces all current AMP data; check the backup before proceeding.</p><div class="action-area"><button class="outline-btn" data-action="exportRecovery">${I('download')} Download pre-restore recovery</button></div><p class="brief-note">Restore validates the backup and keeps a full recovery copy before replacing anything. If there is not enough storage for recovery, it stops. Download and verify an export before any app update.</p><div class="divider"></div><button class="danger-btn" data-action="eraseAll">${I('trash')} Erase all AMP data on this device</button>`;break;
 default:return}
 ui.modal={kind,...payload};$('#modalContent').innerHTML=`<div class="modal-inside"><div class="modal-head"><h2>${E(title)}</h2><button class="modal-close" data-action="closeModal" aria-label="Close">${I('close')}</button></div>${form?`<form id="modalForm" data-form="${E(kind)}">${body}<div class="form-actions"><button class="outline-btn" type="button" data-action="closeModal">Cancel</button><button class="action-btn" type="submit">${I('check')} ${E(submit)}</button></div></form>`:body}</div>`;const m=$('#modal');if(!m.open)m.showModal();if(kind==='profile'){setPhotoBusy(profileBusy);if(profileError)for(const button of $$('#modalForm button:not([data-action="closeModal"])'))button.disabled=true;renderPhotos()}}
 function closeModal(){const m=$('#modal');if(m.open)m.close();ui.modal=null}
-function handleSubmit(event){if(ui.restoreBusy){event.preventDefault();toast('Wait for the current backup operation to finish.');return}if(handleReviewSubmit(event))return;if(handleTaxSubmit(event))return;if(event.target.id!=='modalForm')return;event.preventDefault();const f=event.target,data=Object.fromEntries(new FormData(f).entries()),kind=ui.modal?.kind,id=ui.modal?.id;let message='Saved';if(kind==='profile'){saveProfileDetails(f);return}if(kind==='badgePoints'){saveBadgePoints(f,id);return}if(kind==='plannerTask'){plannerSubmit(data,id);return}switch(kind){
+function handleSubmit(event){if(ui.restoreBusy){event.preventDefault();toast('Wait for the current backup operation to finish.');return}if(handleReviewSubmit(event))return;if(handleTaxSubmit(event))return;if(event.target.id!=='modalForm')return;event.preventDefault();const f=event.target,data=Object.fromEntries(new FormData(f).entries()),kind=ui.modal?.kind,id=ui.modal?.id;let message='Saved';if(kind==='profile'){saveProfileDetails(f);return}if(kind==='badgePoints'){saveBadgePoints(f,id);return}if(kind==='plannerTask'){plannerSubmit(data,id);return}if(kind==='calendarSync'){setupCalendar(data);return}switch(kind){
 case 'goal':{const target=app.goals.find(g=>g.id===id);if(!data.name.trim())return;if(target){Object.assign(target,{name:data.name.trim().slice(0,100),description:data.description.slice(0,1200),due:data.due,related:data.related});message='Goal updated'}else{const g={id:uid(),name:data.name.trim().slice(0,100),description:data.description.slice(0,1200),due:data.due,related:data.related,archived:false,steps:[],createdAt:today()};app.goals.push(g);ui.goalId=g.id;message='Journey created'}break}
 case 'step':{const g=app.goals.find(g=>g.id===id);if(!g||!data.name.trim())return;const s=g.steps.find(s=>s.id===ui.modal.step);if(s){Object.assign(s,{name:data.name.trim().slice(0,130),due:data.due,note:data.note.slice(0,1200)});message='Checkpoint updated'}else{g.steps.push({id:uid(),name:data.name.trim().slice(0,130),due:data.due,note:data.note.slice(0,1200),done:false});message='Checkpoint added'}break}
 case 'habit':{if(!data.name.trim())return;const h=app.habits.find(h=>h.id===id);if(h){h.name=data.name.trim().slice(0,60);h.color=data.color}else app.habits.push({id:uid(),name:data.name.trim().slice(0,60),color:data.color});message='Habit saved';break}
@@ -262,6 +275,9 @@ case 'backTax':if(ui.taxDirty&&!confirm('Leave without saving your tax changes?'
 case 'exportRecovery':exportRecovery();break;
 case 'closeModal':closeModal();break;
 case 'backup':modalForm('backup');break;
+case 'calendarSync':modalForm('calendarSync');break;
+case 'syncCalendarNow':calendarSent=null;syncCalendar();break;
+case 'disconnectCalendar':disconnectCalendar();break;
 case 'newGoal':ui.goalId=null;modalForm('goal');break;
 case 'editGoal':modalForm('goal',{id});break;
 case 'openGoal':ui.goalId=id;ui.goalTab='journey';render();window.scrollTo({top:0,behavior:'smooth'});break;
@@ -340,6 +356,74 @@ async function deleteAttachment(id){try{await docDelete(id);await renderAttachme
 function downloadBlob(blob,name){const url=URL.createObjectURL(blob),a=document.createElement('a');a.href=url;a.download=name;document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),3000)}
 const icsSafe=s=>String(s||'').replace(/\\/g,'\\\\').replace(/\n/g,'\\n').replace(/[,;]/g,m=>'\\'+m);
 function downloadICS(c){const d=c.due.replace(/-/g,''),day=new Date(c.due+'T12:00:00'),next=iso(addDays(day,1)).replace(/-/g,'');const content=['BEGIN:VCALENDAR','VERSION:2.0','PRODID:-//AMP Personal Space//EN','BEGIN:VEVENT','UID:'+uid()+'@amp-personal-space','DTSTAMP:'+new Date().toISOString().replace(/[-:]/g,'').replace(/\.\d{3}/g,''),'DTSTART;VALUE=DATE:'+d,'DTEND;VALUE=DATE:'+next,'SUMMARY:'+icsSafe('Follow up: '+c.title),'DESCRIPTION:'+icsSafe(c.nextAction),'BEGIN:VALARM','TRIGGER:-P1D','ACTION:DISPLAY','DESCRIPTION:AMP follow-up','END:VALARM','END:VEVENT','END:VCALENDAR'].join('\r\n');downloadBlob(new Blob([content],{type:'text/calendar;charset=utf-8'}),'amp-follow-up.ics');toast('Calendar file ready. Open it to add the reminder. This is not automatic syncing.')}
+const CALENDAR_CONFIG_KEY='amp-calendar-sync-v1';
+const calendarTypes={tasks:'Planner tasks',goals:'Goal and checkpoint dates',cases:'Life Admin due dates',habits:'Daily habit totals'};
+let calendarTimer,calendarSending=false,calendarQueued=false,calendarSent=null;
+function calendarConfig(){
+ try{return JSON.parse(localStorage.getItem(CALENDAR_CONFIG_KEY))}catch{return null}
+}
+function scheduleCalendar(){
+ if(!calendarConfig())return;
+ clearTimeout(calendarTimer);
+ calendarTimer=setTimeout(syncCalendar,1500);
+}
+async function sendCalendar(config,events){
+ const response=await fetch(config.origin+'/sync',{method:'PUT',headers:{Authorization:'Bearer '+config.writeToken,'Content-Type':'application/json'},body:JSON.stringify(events),cache:'no-store',credentials:'omit',referrerPolicy:'no-referrer',redirect:'error'});
+ if(!response.ok)throw Error('The calendar service did not accept the update.');
+}
+async function syncCalendar(){
+ if(calendarSending){calendarQueued=true;return}
+ const config=calendarConfig();
+ if(!config||loadErrors.length||ui.restoreBusy)return;
+ calendarSending=true;
+ try{
+  const events=await AMPCalendarSync.events(app,config.types);
+  const snapshot=JSON.stringify([config.origin,events]);
+  if(snapshot!==calendarSent){
+   await sendCalendar(config,events);
+   calendarSent=snapshot;
+   if(ui.modal?.kind==='calendarSync')toast('Calendar updated.');
+  }
+ }catch(e){toast('Calendar sync paused. Reopen AMP online to retry.')}
+ finally{
+  calendarSending=false;
+  if(calendarQueued){calendarQueued=false;scheduleCalendar()}
+ }
+}
+async function setupCalendar(data){
+ if(calendarSending)return toast('Wait for the current calendar update.');
+ const feed=/^(https:\/\/[a-z0-9.-]+\.workers\.dev)\/feed\/([a-f0-9]{64})\.ics$/.exec(String(data.calendarFeed||'').trim());
+ const writeToken=String(data.calendarWriteToken||'').trim();
+ if(!feed||!/^[a-f0-9]{64}$/.test(writeToken)||writeToken===feed[2])return toast('Enter the feed URL and separate write key supplied by your calendar service.');
+ const config={origin:feed[1],feed:feed[0],writeToken,types:Object.fromEntries(Object.keys(calendarTypes).map(key=>[key,data[key]==='on']))};
+ if(!Object.values(config.types).some(Boolean))return toast('Select at least one kind of calendar entry.');
+ if(loadErrors.length)return toast('Existing AMP data could not be read.');
+ calendarSending=true;
+ try{
+  await sendCalendar(config,await AMPCalendarSync.events(app,config.types));
+  localStorage.setItem(CALENDAR_CONFIG_KEY,JSON.stringify(config));
+  calendarSent=null;
+  modalForm('calendarSync');
+  toast('Calendar connected. Subscribe in Apple Calendar.');
+ }catch(e){toast('Calendar setup failed: '+e.message)}
+ finally{calendarSending=false;scheduleCalendar()}
+}
+async function disconnectCalendar(){
+ const config=calendarConfig();
+ if(!config||calendarSending)return;
+ if(!confirm('Disconnect sync and remove the entries from the hosted AMP calendar?'))return;
+ calendarSending=true;
+ try{
+  await sendCalendar(config,[]);
+  localStorage.removeItem(CALENDAR_CONFIG_KEY);
+  calendarSent=null;
+  closeModal();
+  toast('Calendar disconnected.');
+ }catch(e){toast('Calendar could not be disconnected. Retry when online.')}
+ finally{calendarSending=false}
+}
+window.addEventListener('online',scheduleCalendar);
+window.addEventListener('pageshow',scheduleCalendar);
 async function fileToDataURL(file){return new Promise((res,rej)=>{const r=new FileReader();r.onload=()=>res(r.result);r.onerror=()=>rej(r.error);r.readAsDataURL(file)})}
 async function exportAll(){if(profileBusy||ui.restoreBusy)return toast('Wait for the current photo or backup to finish.');ui.restoreBusy=true;try{if(loadErrors.length)throw Error('Existing records could not be read. Export stopped to avoid an incomplete backup.');toast('Preparing your backup…');loadProfile();if(profileError)throw Error('Your saved profile could not be read; export stopped to avoid losing it.');const payload=await AMPBackup.exportPayload({app,property,tax});const blob=new Blob([JSON.stringify(payload)],{type:'application/json'});downloadBlob(blob,'AMP-backup-'+today()+'.json');toast('Backup downloaded — store it securely')}catch(e){toast('Backup failed: '+e.message)}finally{ui.restoreBusy=false}}
 async function importAll(file){
@@ -349,7 +433,7 @@ async function importAll(file){
   if(!confirm('Replace ALL current AMP records, documents and tax settings with this backup? Older v1 backups do not include tax settings. Backups without a profile/photo section keep your current profile and photos. Backups without a planner tasks section keep your current planner tasks. A recovery copy of your current data will be kept.'))return;
   const restored=await AMPBackup.restore(raw,{storageKeys:{app:AMP_KEY,property:PROPERTY_KEY,tax:TAX_KEY,personalization:AMPProfile.storageKey,achievements:AMPAchievements.storageKey}});
   loadProfile();app=restored.app;property=restored.property;tax=restored.tax;loadErrors=[];loadAchievements();reconcileAchievements();
-  closeModal();ui.page='home';ui.caseId=null;ui.goalId=null;ui.propertyId=null;ui.taxOpen=false;ui.taxDirty=false;render();toast('Backup restored. Previous data is available as a recovery copy.');
+  closeModal();ui.page='home';ui.caseId=null;ui.goalId=null;ui.propertyId=null;ui.taxOpen=false;ui.taxDirty=false;render();toast('Backup restored. Previous data is available as a recovery copy.');scheduleCalendar();
  }catch(e){toast('Restore stopped: '+e.message)}finally{ui.restoreBusy=false}
 }
 async function importMissing(file){
