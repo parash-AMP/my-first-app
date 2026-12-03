@@ -188,3 +188,58 @@ test('pairs stacked Paid In and Paid Out headings by column position',()=>{
  assert.equal(result.reconciliation.verifiedRows,1);
  assert.deepEqual(result.unresolved,[]);
 });
+
+test('a confirmed shared period resolves abbreviated years without forcing an incorrect date',()=>{
+ const lines=page(heading,
+   at(['30 Dec 25',20],['Grocer',99],['7.20',305]),
+   at(['3 Jan',20],['Coffee',99],['4.40',305]));
+ const result=bank.statement(lines,{...options,period:{start:'2025-12-15',end:'2026-01-14'}});
+ assert.deepEqual(result.rows.map(r=>r.date),['2025-12-30','2026-01-03']);
+ const wrong=bank.statement(lines,{...options,period:{start:'2026-01-01',end:'2026-01-14'}});
+ assert.equal(wrong.rows.length,1);
+ assert.match(wrong.unresolved[0].reason,/full transaction date/);
+ assert.throws(()=>bank.statement(lines,{...options,period:{start:'2026-01-01',end:''}}),/start and end date/);
+
+ const ambiguous=bank.statement(page(heading,at(['30 Dec',20],['Cafe',99],['6.75',305])),{
+   ...options,period:{start:'2025-12-30',end:'2026-12-30'}
+ });
+ assert.equal(ambiguous.rows.length,0);
+ assert.equal(ambiguous.unresolved[0].amount,-675);
+});
+
+test('headerless signed amounts are accepted only when a reliable anchor identifies them as payments',()=>{
+ const result=bank.statement(page(
+   'Opening balance £200.00',
+   '2026-11-01 Grocer -10.00 190.00',
+   '2026-11-02 Employer wages 90.00 CR 280.00'),options);
+ assert.deepEqual(result.rows.map(r=>[r.description,r.amount,r.verified]),[['Grocer',-1000,true],['Employer wages',9000,true]]);
+ assert.equal(result.reconciliation.canReviewBatch,true);
+
+ const isolated=bank.statement(page(
+   '2026-11-01 Unlabelled figure -10.00',
+   '2026-11-02 Grocer transaction amount -20.00',
+   '2026-11-03 Merchant debit amount +12.00',
+   '2026-11-04 This figure is a running balance +100.00'),options);
+ assert.deepEqual(isolated.rows.map(r=>r.amount),[-2000]);
+ assert.equal(isolated.unresolved[0].amount,-1000);
+ assert.match(isolated.unresolved[0].reason,/the payment or the balance/);
+ assert.match(isolated.unresolved[1].reason,/payment label disagrees/);
+ assert.equal(isolated.unresolved[2].amount,undefined);
+});
+
+test('headerless signed rows reconcile to both independent printed subtotals',()=>{
+ const result=bank.statement(page(
+   'Total payments in £1,200.00','Total payments out £75.00',
+   '2026-11-10 Employer payroll 1,200.00 CR',
+   '2026-11-11 Groceries 75.00 DR'),options);
+ assert.deepEqual(result.rows.map(r=>r.amount),[120000,-7500]);
+ assert.equal(result.reconciliation.printedTotalsMatch,true);
+ assert.equal(result.reconciliation.canReviewBatch,true);
+
+ const mismatch=bank.statement(page(
+   'Total payments in £1,200.00','Total payments out £76.00',
+   '2026-11-10 Employer payroll 1,200.00 CR',
+   '2026-11-11 Groceries 75.00 DR'),options);
+ assert.deepEqual(mismatch.rows,[]);
+ assert.equal(mismatch.unresolved.length,2);
+});

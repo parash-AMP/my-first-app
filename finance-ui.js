@@ -187,39 +187,38 @@
     </section>`;
   }
 
-  function bankReviewSummary(pdf,ready,exceptions,duplicates) {
-    const reconciliation=pdf.reconciliation;
-    const totals=reconciliation?`<p class="brief-note">${gbp(reconciliation.creditTotal)} in · ${gbp(reconciliation.debitTotal)} out from extracted rows${reconciliation.canReviewBatch?' · reconciled to the statement':''}</p>`:'';
+  function bankReviewSummary(review,ready,exceptions,duplicates) {
+    const reconciliation=review.reconciliation;
+    const totals=reconciliation?`<p class="brief-note">${gbp(reconciliation.creditTotal)} in · ${gbp(reconciliation.debitTotal)} out ${review.pdf?'from extracted rows':'from the bank CSV'}${reconciliation.canReviewBatch?' · reconciled to the statement':''}</p>`:'';
     return `<div class="finance-review-summary">
       <strong>${ready} prefilled · ${exceptions} to check · ${duplicates} previously imported</strong>
       ${totals}<p class="brief-note">The prefilled entries include their suggested destinations. Open any row to change it before saving.</p>
-      ${pdf.warnings.length?`<ul class="private-caution">${pdf.warnings.map(message=>`<li>${E(message)}</li>`).join('')}</ul>`:''}
+      ${review.warnings.length?`<ul class="private-caution">${review.warnings.map(message=>`<li>${E(message)}</li>`).join('')}</ul>`:''}
     </div>`;
   }
 
-  function importReview(property,finance,draft,pdf=null) {
-    const F=root.AMPFinance;
+  function importReview(property,finance,draft,review) {
+    const F=root.AMPFinance,pdf=review.pdf;
     const saved=new Set(finance.rows.map(F.rowKey));
     const linked=new Set(finance.rows.filter(r=>r.scope==='property').map(r=>String(r.transactionId)));
     const groups={ready:[],exceptions:[],duplicates:[]};
-    const rows=draft.map((row,i)=>{
+    draft.forEach((row,i)=>{
       const usable=Number.isSafeInteger(row.amount)&&row.amount!==0&&F.validDate(row.date)&&row.description;
       const duplicate=usable&&saved.has(F.rowKey(row));
       const matches=usable?F.matchingTransactions(property,row).filter(r=>!linked.has(String(r.id))):[];
       const choices=[['','Choose where this goes'],['personal','Everyday spending'],...property.properties.map(p=>['property:'+p.id,'Property: '+p.name]),...matches.map(t=>['link:'+t.id,'Match existing: '+(property.properties.find(p=>p.id===t.propertyId)?.name||'Property')+' · '+t.category]),['skip','Skip']];
-      const suggested=pdf?F.pdfPlacement(property,finance,row,pdf.fallback):{category:row.category,destination:''};
+      const suggested=F.statementPlacement(property,finance,row,review.fallback);
       const category=suggested.category;
-      const destination=pdf&&duplicate&&!row.reason?'skip':suggested.destination;
-      const selectors=`<label class="form-field">Save to<select name="destination_${i}" ${matches.length?'data-finance-match':''} required>${choices.map(([k,l])=>option(k,l,destination)).join('')}</select></label>
-        <label class="form-field">Category<select name="category_${i}">${pdf?option('','Choose a category',category):''}${F.categories.map(c=>option(c,c,category)).join('')}</select></label>`;
-      if(!pdf)return `<div class="finance-import-row"><div><strong>${E(row.description)}</strong><p class="brief-note">${E(row.date)} · ${gbp(row.amount)}</p></div>${duplicate?'<span class="tag gray">Already imported</span>':selectors}</div>`;
+      const destination=duplicate&&!row.reason?'skip':suggested.destination;
+      const selectors=`<label class="form-field">Save to<select name="destination_${i}" required>${choices.map(([k,l])=>option(k,l,destination)).join('')}</select></label>
+        <label class="form-field">Category<select name="category_${i}">${option('','Choose a category',category)}${F.categories.map(c=>option(c,c,category)).join('')}</select></label>`;
       const absolute=Number.isSafeInteger(row.amount)&&row.amount!==0?Math.abs(row.amount):row.magnitude;
       const amount=Number.isSafeInteger(absolute)&&absolute>0?absolute/100:'';
       const direction=row.amount>0?'in':row.amount<0?'out':'';
       const group=destination==='skip'?'duplicates':destination&&category?'ready':'exceptions';
       const status=group==='duplicates'?'Previously imported':choices.find(([k])=>k===destination)?.[1]||'Needs review';
-      const source=`<div class="finance-source"><strong>PDF row ${i+1} · Page ${E(row.source?.page||'—')}</strong>
-         <p class="brief-note">${E(row.source?.text||'')}</p>
+      const source=`<div class="finance-source"><strong>${pdf?'PDF row '+(i+1)+' · Page '+E(row.source?.page||'—'):'Bank CSV transaction '+(i+1)}</strong>
+         ${pdf?`<p class="brief-note">${E(row.source?.text||'')}</p>`:''}
          ${row.reason?`<p class="item-meta">${E(row.reason)}</p>`:''}
          ${suggested.reason?`<p class="item-meta">${E(suggested.reason)}</p>`:''}
          ${category==='Employment income'?'<p class="item-meta">A bank deposit stays in Everyday spending. Taxable pay comes from the payslip.</p>':''}</div>`;
@@ -227,18 +226,14 @@
         <summary><span><strong>${E(row.description||'Unidentified transaction')}</strong><small>${E(row.date||'Date needs review')} · ${E(status)}${category?' · '+E(category):''}</small></span>
           <b>${amount===''?'Amount needs review':direction?gbp(row.amount):gbp(absolute)+' · check direction'}</b></summary>
         <div class="finance-import-row finance-import-pdf">${source}
-        <div class="finance-pdf-fields">
+        ${pdf?`<div class="finance-pdf-fields">
           ${field('Date','date_'+i,row.date,'date')}
           ${field('Description','description_'+i,row.description,'text','maxlength="180"')}
           ${numeric('Amount (£)','amount_'+i,amount)}
           <label class="form-field">Direction<select name="direction_${i}">${[['','Check direction'],['in','Money in'],['out','Money out']].map(([k,l])=>option(k,l,direction)).join('')}</select></label>
-        </div>${selectors}</div></details>`);
-      return '';
+        </div>`:''}${selectors}</div></details>`);
     });
-    if(!pdf)return `<p class="private-caution">Review where each row belongs before saving. Skip transfers or match an existing property transaction to avoid another copy.</p>
-      <div class="action-area">${button('Set unreviewed rows to Everyday Spending','financeBulkPersonal')} ${button('Set unreviewed rows to Skip','financeBulkSkip')}</div>
-      <div class="finance-import-rows">${rows.join('')}</div>`;
-    return `${bankReviewSummary(pdf,groups.ready.length,groups.exceptions.length,groups.duplicates.length)}
+    return `${bankReviewSummary(review,groups.ready.length,groups.exceptions.length,groups.duplicates.length)}
       <div class="finance-import-rows">${groups.exceptions.join('')}${groups.ready.join('')}${groups.duplicates.join('')}</div>
       <label class="tax-check spacer-top"><input type="checkbox" name="pdfChecked" required><span>I checked the amounts and destinations against my statement.</span></label>`;
   }

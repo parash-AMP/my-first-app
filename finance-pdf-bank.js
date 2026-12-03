@@ -53,6 +53,7 @@
   function statementPeriod(lines, order) {
     const candidates=new Map();
     for(const {text} of lines){
+      if(startsDate.test(text)&&tokens(text).length)continue;
       if(!/\b(?:statement period|statement dates|period from|period|from|to)\b|\s[-–—]\s/i.test(text))continue;
       const printed=[...text.matchAll(anyDate)].map(m=>m[0]);
       if(printed.length!==2)continue;
@@ -68,6 +69,15 @@
       if(days<=370)candidates.set(dates.join('/'),dates);
     }
     return candidates.size===1?[...candidates.values()][0]:null;
+  }
+
+  function confirmedPeriod(period) {
+    if(period==null||period.start===''&&period.end==='')return null;
+    const {start,end}=period;
+    if(!F.validDate(start)||!F.validDate(end)||start>end||(Date.parse(end)-Date.parse(start))/86400000>370){
+      throw Error('Enter a valid statement start and end date, no more than 370 days apart');
+    }
+    return [start,end];
   }
 
   function flatten(pages) {
@@ -188,6 +198,36 @@
     return description;
   }
 
+  function identifySignedRow(remainder, printed) {
+    const tail=printed.at(-1);
+    if(printed.length<1||printed.length>2||tail.index+tail.text.length!==remainder.length){
+      throw Error('The statement layout was not recognised and this payment amount could not be isolated');
+    }
+    const first=printed[0];
+    const label=/(?:\b(?:transaction|payment|debit|credit)\s+amount|\bamount\s+(?:paid\s+(?:in|out)|received))\s*:?$/i;
+    const narrative=remainder.slice(0,first.index).trimEnd();
+    const amountLabel=narrative.match(label)?.[0];
+    const labelled=!!amountLabel;
+    const description=narrative.replace(label,'').trim().replace(/[:|\s]+$/g,'');
+    const amount=amountFor(first.text);
+    if(!description||description.length>180||!amount.explicit||!amount.pence||/\bbalance\s*:?$/i.test(narrative)){
+      throw Error('The statement layout was not recognised and this payment has no distinct signed amount');
+    }
+    if(amountLabel&&((/\b(?:debit|out)\b/i.test(amountLabel)&&amount.pence>0)||
+      (/\b(?:credit|in|received)\b/i.test(amountLabel)&&amount.pence<0))){
+      throw Error('The payment label disagrees with its printed sign');
+    }
+    const row={description,amount:amount.pence,magnitude:Math.abs(amount.pence),fallback:labelled?'labelled':'signed'};
+    if(printed.length===2){
+      const separator=remainder.slice(first.index+first.text.length,tail.index).trim();
+      if(separator&&!/^(?:running\s+)?balance\s*:?$/i.test(separator)){
+        throw Error('The signed payment could not be distinguished from the balance');
+      }
+      row.balance=amountFor(tail.text).pence;
+    }
+    return row;
+  }
+
   const sourceFor=line=>({page:line.page,line:line.line,text:line.text.slice(0,500)});
 
   const near=(line,next)=>next&&line.page===next.page&&Number.isFinite(line.y)&&Number.isFinite(next.y)
@@ -241,7 +281,11 @@
         return {boundary:true,source,balanceKind,balance:amountFor(printed[0].text).pence};
       }
       if(currency.test(remainder))throw Error('A non-GBP currency appears in this transaction');
-      if(!layout)throw Error('Transaction columns were not recognised');
+      if(!layout){
+        Object.assign(result,identifySignedRow(remainder,printed));
+        if(!date)throw Error('The full transaction date could not be established');
+        return result;
+      }
       const values=takeValues(line,layout,remainder,printed);
       result.balance=values.balance?.pence;
       result.description=descriptionFor(remainder,values,printed);
@@ -358,6 +402,19 @@
     else if(debits===entry.magnitude&&credits===0)entry.amount=-entry.magnitude;
   }
 
+  function checkHeaderlessRows(entries,printedCredits,printedDebits) {
+    const transactions=entries.filter(entry=>!entry.boundary);
+    const allAmountsKnown=transactions.length>0&&transactions.every(entry=>!entry.reason&&entry.amount!==undefined);
+    const totalsMatch=allAmountsKnown&&printedCredits!==null&&printedDebits!==null
+      &&transactions.reduce((sum,entry)=>sum+Math.max(0,entry.amount),0)===printedCredits
+      &&transactions.reduce((sum,entry)=>sum-Math.min(0,entry.amount),0)===printedDebits;
+    for(const entry of transactions){
+      if(entry.fallback==='signed'&&!entry.reason&&!entry.verified&&!totalsMatch){
+        entry.reason='The signed amount is readable, but the layout did not establish whether it is the payment or the balance';
+      }
+    }
+  }
+
   function reconcileStatement(entries,rows,unresolved,verification,printedCredits,printedDebits,warnings) {
     const onlyBalance=kind=>{
       const values=new Set(entries.filter(entry=>entry.balanceKind===kind).map(entry=>entry.balance));
@@ -380,7 +437,7 @@
       canReviewBatch:canCheck&&!warnings.length&&(verifiedRows===rows.length||printedTotalsMatch===true)};
   }
 
-  function statement(pages,{account,order='dmy'}) {
+  function statement(pages,{account,order='dmy',period:chosenPeriod}) {
     if(typeof account!=='string'||!account.trim()||account.length>60)throw Error('Enter a short account label');
     if(!Array.isArray(pages)||!pages.length||pages.some(page=>!Array.isArray(page.lines)))throw Error('No readable statement pages were supplied');
     const lines=flatten(pages);
@@ -389,7 +446,8 @@
       const accountCurrency=text.match(/\b(?:account\s+currency|statement\s+currency|balance\s+currency|currency\s*:)\s*:?\s*([A-Za-z]{3})\b/i)?.[1]?.toUpperCase();
       if(accountCurrency&&accountCurrency!=='GBP')throw Error('Only GBP bank statements are supported');
     }
-    const period=statementPeriod(lines,order);
+    const suppliedPeriod=confirmedPeriod(chosenPeriod);
+    const period=statementPeriod(lines,order)||suppliedPeriod;
     const entries=[];
     const totals={credit:new Set(),debit:new Set()};
     let layout=null, lastDate=null, currentPage=null, sawHeader=false;
@@ -449,10 +507,11 @@
     const onlyValue=set=>set.size===1?[...set][0]:null;
     const printedCredits=onlyValue(totals.credit),printedDebits=onlyValue(totals.debit);
     resolveFromPrintedTotals(entries,printedCredits,printedDebits);
+    checkHeaderlessRows(entries,printedCredits,printedDebits);
     const {rows,unresolved}=rowsFor(entries,account.trim());
     if(!rows.length&&!unresolved.length)throw Error('No transaction table could be read from this PDF. Try the bank’s CSV export');
     const warnings=[];
-    if(!sawHeader)warnings.push('No recognised bank transaction header. No rows were imported automatically.');
+    if(!sawHeader&&!rows.length)warnings.push('The transaction headings could not be matched. Use the PDF review or your bank’s CSV export.');
     if(verification.unsorted)warnings.push('The statement order could not be established. Running balances were not used to infer amounts.');
     if(verification.mismatches)warnings.push('Some printed running balances do not reconcile. Resolve those rows before saving.');
     if(unresolved.length)warnings.push(unresolved.length+' candidate transaction'+(unresolved.length===1?' needs':'s need')+' manual review.');

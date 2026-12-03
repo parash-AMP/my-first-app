@@ -110,13 +110,31 @@ test('PDF placement prefills an unambiguous mortgage, payroll and the selected f
  const portfolio={properties:[{id:12,name:'High Street',lender:'Example Bank',payment:800}],transactions:[]};
  const finance=F.empty();
  const row=(description,amount)=>({account:'Main',date:'2026-11-18',description,amount});
- assert.equal(F.pdfPlacement(portfolio,finance,row('EXAMPLE BANK DIRECT DEBIT',-80000),'personal').destination,'property:12');
- assert.equal(F.pdfPlacement(portfolio,finance,row('PAYROLL SALARY',240000),'property:12').destination,'personal');
- assert.equal(F.pdfPlacement(portfolio,finance,row('Grocer',-2250),'personal').destination,'personal');
- assert.equal(F.pdfPlacement(portfolio,finance,row('Grocer',-2250),'review').destination,'');
- assert.equal(F.pdfPlacement(portfolio,finance,{...row('PAYROLL SALARY',240000),reason:'Check scan'},'personal').destination,'');
+ assert.equal(F.statementPlacement(portfolio,finance,row('EXAMPLE BANK DIRECT DEBIT',-80000),'personal').destination,'property:12');
+ assert.equal(F.statementPlacement(portfolio,finance,row('PAYROLL SALARY',240000),'property:12').destination,'personal');
+ assert.equal(F.statementPlacement(portfolio,finance,row('Grocer',-2250),'personal').destination,'personal');
+ assert.equal(F.statementPlacement(portfolio,finance,row('Grocer',-2250),'review').destination,'');
+ assert.equal(F.statementPlacement(portfolio,finance,{...row('PAYROLL SALARY',240000),reason:'Check scan'},'personal').destination,'');
  portfolio.properties.push({id:13,name:'Second home',lender:'Example Bank',payment:800});
- assert.equal(F.pdfPlacement(portfolio,finance,row('EXAMPLE BANK DIRECT DEBIT',-80000),'personal').destination,'');
+ assert.equal(F.statementPlacement(portfolio,finance,row('EXAMPLE BANK DIRECT DEBIT',-80000),'personal').destination,'');
  portfolio.transactions.push({id:'tx',propertyId:12,date:'2026-11-18',type:'expense',category:'Mortgage payment',amount:800,note:'Example Bank Direct Debit'});
- assert.equal(F.pdfPlacement(portfolio,finance,row('EXAMPLE BANK DIRECT DEBIT',-80000),'personal').destination,'link:tx');
+ assert.equal(F.statementPlacement(portfolio,finance,row('EXAMPLE BANK DIRECT DEBIT',-80000),'personal').destination,'link:tx');
+});
+
+test('structured bank exports handle UK named dates, Value headings and explicit debit or credit',()=>{
+ const csv=[
+  'Date,Transaction Type,Name,Value,Balance',
+  '05 November 2026,CR,Payroll salary,2400.00,3100.00',
+  '06 Nov 2026,Direct Debit,Example Mortgage,800.00,2300.00',
+  '07-Nov-2026,DEB,Grocer,-25.00,2275.00'
+ ].join('\n');
+ const rows=parse(csv);
+ assert.deepEqual(rows.map(({date,amount,category})=>[date,amount,category]),[
+  ['2026-11-05',240000,'Employment income'],
+  ['2026-11-06',-80000,'Mortgage payment'],
+  ['2026-11-07',-2500,'Groceries']
+ ]);
+ assert.throws(()=>parse('Date,Description,Amount,Direction\n2026-11-01,Example,-12,Credit'),/conflicts/);
+ assert.throws(()=>parse('Date,Description,Amount,Debit,Credit\n2026-11-01,Example,-12,4,8'),/Both/);
+ assert.throws(()=>parse('Date,Description,Amount,Debit\n2026-11-01,Example,-12,14'),/disagree/);
 });

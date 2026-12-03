@@ -93,9 +93,13 @@
   function parseDate(value, order='dmy') {
     if (validDate(value)) return value;
     const parts = value.match(/^(\d{1,2})[./-](\d{1,2})[./-](\d{4})$/);
-    if (!parts) fail('Use a valid date with a four-digit year');
-    const [,first,second,year] = parts;
-    const [day,month] = order==='mdy' ? [second,first] : [first,second];
+    const named = value.match(/^(\d{1,2})[ -]([A-Za-z]{3,9})[ ,-]+(\d{4})$/);
+    if (!parts&&!named) fail('Use a valid date with a four-digit year');
+    const [,,second,year] = parts||named;
+    const monthNames=['january','february','march','april','may','june','july','august','september','october','november','december'];
+    const name=named&&second.toLowerCase();
+    const namedMonth=named?monthNames.findIndex(month=>month===name||month.slice(0,3)===name||name==='sept'&&month==='september')+1:0;
+    const [day,month]=named?[named[1],String(namedMonth)] : order==='mdy'?[second,parts[1]]:[parts[1],second];
     const result = year+'-'+month.padStart(2,'0')+'-'+day.padStart(2,'0');
     if (!validDate(result)) fail('Invalid calendar date');
     return result;
@@ -161,10 +165,12 @@
     if (rows.length>1000) fail('Import up to 1,000 rows at a time');
     const find = (...options)=>names.findIndex(name=>options.includes(name));
     const date=find('date','transactiondate','postingdate','bookingdate','valuedate','completeddate');
-    const description=find('description','transactiondescription','details','transactiondetails','merchant','payee','narrative','reference','memo');
-    const amount=find('amount','transactionamount','signedamount','amountgbp');
-    const debit=find('debit','debitamount','moneyout','paidout','withdrawal','withdrawals','paymentout');
-    const credit=find('credit','creditamount','moneyin','paidin','deposit','deposits','paymentin');
+    const primaryDescription=find('description','transactiondescription','details','transactiondetails','merchant','payee','narrative','reference','memo');
+    const description=primaryDescription>=0?primaryDescription:find('name','transactionnarrative','particulars','counterparty');
+    const amount=find('amount','transactionamount','signedamount','amountgbp','value');
+    const debit=find('debit','debitamount','moneyout','paidout','withdrawal','withdrawals','paymentout','paymentsout','outgoing');
+    const credit=find('credit','creditamount','moneyin','paidin','deposit','deposits','paymentin','paymentsin','incoming');
+    const direction=find('debitcredit','creditdebit','moneydirection','direction','transactiontype','type');
     const currency=find('currency','currencycode','transactioncurrency');
     if (date<0||description<0||(amount<0&&debit<0&&credit<0)) fail('CSV needs Date, Description and Amount, or Money in and Money out columns');
     const counts=new Map(), imported=[];
@@ -176,7 +182,20 @@
         if (!label) fail('Missing description');
         const inValue=credit>=0&&row[credit]?parseMoney(row[credit]):0;
         const outValue=debit>=0&&row[debit]?parseMoney(row[debit]):0;
-        const value=amount>=0 ? parseMoney(row[amount]) : Math.abs(inValue)-Math.abs(outValue);
+        if(inValue&&outValue)fail('Both the money-in and money-out columns contain amounts');
+        const columnValue=Math.abs(inValue)-Math.abs(outValue);
+        const printed=amount>=0?row[amount]:'';
+        let value=printed?parseMoney(printed):columnValue;
+        const type=direction>=0?header(row[direction]):'';
+        const debitType=['debit','dr','deb','moneyout','paidout','withdrawal','directdebit'].includes(type);
+        const creditType=['credit','cr','cre','moneyin','paidin','deposit'].includes(type);
+        if (printed&&debitType) {
+          if (/^\s*(?:£\s*)?\+/.test(printed)) fail('A positive sign conflicts with the debit label');
+          value=-Math.abs(value);
+        }
+        if (creditType&&value<0||!printed&&debitType&&value>0) fail('The amount conflicts with the transaction direction');
+        if(printed&&columnValue!==0&&columnValue!==value)fail('Amount and money-in or money-out columns disagree');
+        if(!printed&&!inValue&&!outValue)fail('Missing transaction amount');
         if (!pence(value)) fail('Amount is too large');
         if (!value) continue;
         const group=key(day,normal(label),value);
@@ -194,7 +213,7 @@
       && Math.round(Number(t.amount)*100)===Math.abs(row.amount));
   }
 
-  function pdfPlacement(property,finance,row,fallback) {
+  function statementPlacement(property,finance,row,fallback) {
     const {category,propertyName}=pdfSuggestion(property,finance,row);
     if(row.reason||!Number.isSafeInteger(row.amount)||!row.amount||!validDate(row.date)||!text(row.description,180))return {category:'',destination:''};
     const linked=new Set(finance.rows.filter(r=>r.scope==='property').map(r=>String(r.transactionId)));
@@ -386,5 +405,5 @@
     return [...latest.values()];
   }
 
-  return {empty,validate,categories,parseMoney,validDate,taxYear,rowKey,statement,pdfSuggestion,pdfPlacement,matchingTransactions,reviewPdfRows,applyStatement,ledger,timeline,recurring,documentFields,upsertDocument,payroll};
+  return {empty,validate,categories,parseMoney,validDate,taxYear,rowKey,statement,pdfSuggestion,statementPlacement,matchingTransactions,reviewPdfRows,applyStatement,ledger,timeline,recurring,documentFields,upsertDocument,payroll};
 });
