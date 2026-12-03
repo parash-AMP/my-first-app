@@ -368,10 +368,10 @@ test('invalid planner tasks fail restore before storage writes',async()=>{
 test('finance imports, mortgage figures and confirmed payroll survive backup and restore',async()=>{
   const finance=require('../finance.js');
   const source=base();
-  const rows=finance.statement('Date,Description,Amount\n2026-11-05,Broadband,-32',{account:'Sample',order:'dmy'});
-  const imported=finance.applyStatement(source.property,finance.empty(),rows.map(row=>({row,category:row.category,destination:'personal'})),()=> 'unused');
-  let data=finance.upsertDocument(imported.finance,'payslip',{employer:'Example',date:'2026-11-26',taxableYtd:'12000',payeYtd:'1200'});
-  data=finance.upsertDocument(data,'mortgage',{lender:'Example',date:'2026-11-26',balance:'135000',payment:'700'},'property-1');
+  const legacy={...finance.empty(),rows:[{account:'Sample',date:'2026-11-05',description:'Broadband',amount:-3200,occurrence:1,category:'Bills & subscriptions',scope:'personal',transactionId:null}]};
+  const data={...legacy,
+    payslips:[{employer:'Example',date:'2026-11-26',taxableYtd:1200000,payeYtd:120000,pension:null,taxCode:null,annualPay:null,annualPaye:null}],
+    mortgages:[{propertyId:'property-1',lender:'Example',date:'2026-11-26',balance:13500000,payment:70000,rate:null,fixedEnd:null,year:null,annualInterest:null}]};
   source.property.finance=data;
   const sourceEnv=environment(source);
   const payload=await sourceEnv.api.exportPayload(source);
