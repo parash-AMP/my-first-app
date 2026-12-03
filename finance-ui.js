@@ -153,7 +153,7 @@
     return `<div class="page-intro"><div><button class="text-btn" data-action="backFinance">← Property overview</button><span class="eyebrow">PROPERTY MANAGEMENT</span><h1>Finance.</h1><p>Review statements, cash flow and your tax position.</p></div>
       ${button('Import bank CSV','financeImport')}</div>
       <div class="segmented finance-tabs" role="group" aria-label="Finance view">${tabs.map(([key,label])=>`<button type="button" class="${view===key?'selected':''}" aria-pressed="${view===key}" data-action="financeTab" data-value="${key}">${label}</button>`).join('')}</div>
-      ${view==='tax'?taxPanel(property,finance,tax,ui.financeYear,ui.financeScenario):`<form class="card finance-filter" id="financeRangeForm">
+      ${view==='tax'?taxPanel(property,finance,tax,ui.financeYear,ui.financeScenario):`<form class="card finance-filter${scope==='property'&&selectProperty?' finance-range-with-property':''}" id="financeRangeForm">
        <label class="form-field">Ending month<input type="month" name="end" value="${E(end)}" required></label>
        <label class="form-field">Period<select name="months">${[[1,'One month'],[3,'3 months'],[6,'6 months'],[12,'12 months']].map(([n,label])=>option(n,label,ui.financeMonths||6)).join('')}</select></label>
        ${scope==='property'?selectProperty:''}<button type="submit" class="outline-btn">Apply</button></form>

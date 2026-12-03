@@ -100,6 +100,23 @@
 .finance-filter{display:flex;flex-wrap:wrap;gap:12px;align-items:end;margin-top:12px}
 .finance-filter .form-field{flex:1 1 135px;min-width:0}
 .finance-filter .form-field input,.finance-filter .form-field select{max-width:100%;min-width:0;box-sizing:border-box}
+#financeRangeForm{display:grid;grid-template-columns:repeat(var(--finance-range-columns,2),minmax(0,1fr)) auto}
+#financeRangeForm.finance-range-with-property{--finance-range-columns:3}
+#financeRangeForm input[type="month"],#financeRangeForm select,#financeRangeForm button[type="submit"]{
+ height:48px;min-height:48px;box-sizing:border-box
+}
+#financeRangeForm input[type="month"],#financeRangeForm select{
+ display:block;width:100%;padding:0 12px;font-size:16px;text-align:left
+}
+#financeRangeForm input[type="month"]{-webkit-appearance:none;appearance:none}
+#financeRangeForm input[type="month"]::-webkit-date-and-time-value{text-align:left;min-height:1.2em}
+@media(max-width:680px),(min-width:761px) and (max-width:1020px){
+ #financeRangeForm{grid-template-columns:repeat(2,minmax(0,1fr))}
+ #financeRangeForm:not(.finance-range-with-property) button[type="submit"]{grid-column:1/-1}
+}
+@media(max-width:380px){
+ #financeRangeForm{grid-template-columns:minmax(0,1fr)}
+}
 .finance-card{min-width:0;overflow-wrap:anywhere}
 .finance-card h2{margin-top:0;font-size:19px}
 .finance-card details{margin-top:10px}
