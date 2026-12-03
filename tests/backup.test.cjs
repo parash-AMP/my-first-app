@@ -364,3 +364,24 @@ test('invalid planner tasks fail restore before storage writes',async()=>{
     assert.equal(env.control.docWrites,0);
   }
 });
+
+test('finance imports, mortgage figures and confirmed payroll survive backup and restore',async()=>{
+  const finance=require('../finance.js');
+  const source=base();
+  const rows=finance.statement('Date,Description,Amount\n2026-11-05,Broadband,-32',{account:'Sample',order:'dmy'});
+  const imported=finance.applyStatement(source.property,finance.empty(),rows.map(row=>({row,category:row.category,destination:'personal'})),()=> 'unused');
+  let data=finance.upsertDocument(imported.finance,'payslip',{employer:'Example',date:'2026-11-26',taxableYtd:'12000',payeYtd:'1200'});
+  data=finance.upsertDocument(data,'mortgage',{lender:'Example',date:'2026-11-26',balance:'135000',payment:'700'},'property-1');
+  source.property.finance=data;
+  const sourceEnv=environment(source);
+  const payload=await sourceEnv.api.exportPayload(source);
+  const target=environment();
+  const restored=await target.api.restore(payload,{storageKeys:keys});
+  assert.deepEqual(restored.property,source.property);
+  const older=base();
+  await target.api.restore(older,{storageKeys:keys});
+  assert.deepEqual(JSON.parse(target.map.get(keys.property)).finance,data);
+  const malformed=structuredClone(payload);
+  malformed.property.finance.rows.push(malformed.property.finance.rows[0]);
+  assert.throws(()=>target.api.validate(malformed),/Duplicate finance/);
+});

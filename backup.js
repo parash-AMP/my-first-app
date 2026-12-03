@@ -7,6 +7,7 @@
   'use strict';
   const RECOVERY_KEY = 'amp-before-restore-v1';
   let pendingDB, pendingRecoveryDB, restoring = false;
+  const finance = env.AMPFinance || (typeof module === 'object' && module.exports ? require('./finance.js') : null);
   const object = value => value !== null && typeof value === 'object' && !Array.isArray(value);
   const clone = value => JSON.parse(JSON.stringify(value));
   const requireValue = (condition, message) => { if (!condition) throw new Error(message); };
@@ -59,6 +60,10 @@
       if (record.history !== undefined) requireValue(Array.isArray(record.history) && record.history.every(object), 'Invalid case history');
     }
     records(property.properties, 'properties'); records(property.transactions, 'transactions');
+    if (Object.prototype.hasOwnProperty.call(property,'finance')) {
+      requireValue(finance, 'Finance support is unavailable');
+      finance.validate(property.finance);
+    }
     for (const record of property.properties) requireValue(typeof record.name === 'string', 'Invalid property name');
     for (const record of property.transactions) {
       requireValue(validId(record.propertyId) && ['income','expense'].includes(record.type) &&
@@ -249,6 +254,7 @@
       const parseCurrent=(name,fallback)=>rawStorage[name].value===null?fallback:JSON.parse(rawStorage[name].value);
       const records={app:parseCurrent('app',{version:1,habits:[],checks:{},goals:[],cases:[]}),property:parseCurrent('property',{properties:[],transactions:[]}),tax:parseCurrent('tax',{version:1,years:{}}),personalization:parseCurrent('personalization',profileDefaults()),achievements:parseCurrent('achievements',achievementDefaults())};
       if(!Object.prototype.hasOwnProperty.call(payload.app,'tasks')&&Object.prototype.hasOwnProperty.call(records.app,'tasks'))payload.app.tasks=clone(records.app.tasks);
+      if(!Object.prototype.hasOwnProperty.call(payload.property,'finance')&&Object.prototype.hasOwnProperty.call(records.property,'finance'))payload.property.finance=clone(records.property.finance);
       const assets=await readAssets(),snapshot={id:'latest',format:'amp-recovery-v2',createdAt:new Date().toISOString(),rawStorage,records,...assets};
       // Verify that the current records can be exported completely before retaining them as recovery.
       await serializeSnapshot(snapshot);

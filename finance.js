@@ -1,0 +1,297 @@
+(function (root, factory) {
+  const api = factory();
+  if (typeof module === 'object' && module.exports) module.exports = api;
+  else root.AMPFinance = api;
+})(globalThis, function () {
+  'use strict';
+
+  const categories = ['Groceries','Eating out','Transport','Shopping','Bills & subscriptions','Mortgage payment','Rent received','Maintenance','Insurance','Council tax','Service charges','Utilities','Other'];
+  const empty = () => ({version:1, rows:[], payslips:[], mortgages:[], repeatReviews:[], reserves:[]});
+  const fail = message => { throw new Error(message); };
+  const text = (value, max) => typeof value === 'string' && value.trim() && value.length <= max;
+  const normal = value => value.toLowerCase().trim().replace(/\s+/g,' ');
+  const header = value => normal(value).replace(/[^a-z0-9]/g,'');
+  const dateFrom = value => new Date(value + 'T12:00:00Z');
+  const validDate = value => typeof value === 'string' && /^\d{4}-\d\d-\d\d$/.test(value)
+    && Number.isFinite(dateFrom(value).getTime()) && dateFrom(value).toISOString().slice(0,10) === value;
+  const pence = value => Number.isSafeInteger(value) && Math.abs(value) <= 100000000000;
+  const nonnegative = value => pence(value) && value >= 0;
+  const optional = (value, check) => value === null || check(value);
+  const identifier = value => text(value,180) || (typeof value === 'number' && Number.isFinite(value));
+  const key = (...parts) => JSON.stringify(parts);
+  const rowKey = row => key(normal(row.account), row.date, normal(row.description), row.amount, row.occurrence);
+  const taxYear = date => String(Number(date.slice(0,4)) - Number(date.slice(5) < '04-06'));
+  const periodKey = row => key(normal(row.employer),row.date);
+  const mortgageKey = row => key(row.propertyId,row.date);
+
+  function validate(value) {
+    if (!value || value.version !== 1) fail('Unsupported finance records');
+    const lists = [
+      ['rows', rowKey, r => text(r.account,60) && validDate(r.date) && text(r.description,180)
+        && pence(r.amount) && r.amount !== 0 && Number.isInteger(r.occurrence) && r.occurrence > 0
+        && ['personal','property'].includes(r.scope) && categories.includes(r.category)
+        && (r.scope==='personal' ? r.transactionId === null : identifier(r.transactionId))],
+      ['payslips', periodKey, r => text(r.employer,100) && validDate(r.date) && nonnegative(r.taxableYtd)
+        && nonnegative(r.payeYtd) && optional(r.pension,nonnegative)
+        && optional(r.taxCode,v=>text(v,20)) && optional(r.annualPay,nonnegative) && optional(r.annualPaye,nonnegative)
+        && (r.annualPay===null||r.annualPay>=r.taxableYtd) && (r.annualPaye===null||r.annualPaye>=r.payeYtd)],
+      ['mortgages', mortgageKey, r => identifier(r.propertyId) && validDate(r.date) && text(r.lender,100)
+        && nonnegative(r.balance) && nonnegative(r.payment) && optional(r.rate,v=>Number.isFinite(v)&&v>=0&&v<=100)
+        && optional(r.fixedEnd,validDate) && optional(r.year,v=>typeof v==='string'&&/^\d{4}$/.test(v))
+        && optional(r.annualInterest,nonnegative) && (r.annualInterest===null||r.year!==null)],
+      ['repeatReviews', r=>r.group, r=>text(r.group,500)&&['confirmed','dismissed'].includes(r.status)],
+      ['reserves', r=>r.year, r=>typeof r.year==='string'&&/^\d{4}$/.test(r.year)&&nonnegative(r.amount)]
+    ];
+    for (const [name, identity, isValid] of lists) {
+      if (!Array.isArray(value[name])) fail('Invalid finance ' + name);
+      const seen = new Set();
+      for (const row of value[name]) {
+        if (!row || typeof row !== 'object' || !isValid(row)) fail('Invalid finance ' + name + ' record');
+        const id = identity(row);
+        if (seen.has(id)) fail('Duplicate finance ' + name + ' record');
+        seen.add(id);
+      }
+    }
+    return value;
+  }
+
+  function csvTable(input) {
+    const source = input.replace(/^\uFEFF/,'');
+    if (source.includes('\u0000') || source.startsWith('%PDF')) fail('Choose a CSV file');
+    const first = source.split(/\r?\n/,1)[0];
+    const delimiter = first.includes(',') ? ',' : first.includes('\t') ? '\t' : ';';
+    const rows = [];
+    let row = [], field = '', quoted = false, closedQuote = false;
+    function finishField() { row.push(field.trim()); field = ''; closedQuote = false; }
+    function finishRow() {
+      finishField();
+      if (row.some(Boolean)) rows.push(row);
+      row = [];
+    }
+    for (let i=0; i<source.length; i++) {
+      const char=source[i];
+      if (quoted) {
+        if (char!=='"') field+=char;
+        else if (source[i+1]==='"') {field+='"';i++;}
+        else {quoted=false;closedQuote=true;}
+      } else if (char===delimiter) finishField();
+      else if (char==='\n'||char==='\r') {
+        if (char==='\r'&&source[i+1]==='\n') i++;
+        finishRow();
+      } else if (char==='"' && !field.trim() && !closedQuote) {quoted=true;field='';}
+      else if (closedQuote ? char!==' ' : char==='"') fail('Malformed CSV quotes');
+      else if (!closedQuote) field+=char;
+    }
+    if (quoted) fail('An open quote was found in the CSV');
+    finishRow();
+    if (rows.length<2) fail('The CSV needs a header and at least one data row');
+    const names = rows.shift().map(header);
+    if (rows.some(r=>r.length!==names.length)) fail('Some CSV rows do not match the header');
+    return {names,rows};
+  }
+
+  function parseDate(value, order='dmy') {
+    if (validDate(value)) return value;
+    const parts = value.match(/^(\d{1,2})[./-](\d{1,2})[./-](\d{4})$/);
+    if (!parts) fail('Use a valid date with a four-digit year');
+    const [,first,second,year] = parts;
+    const [day,month] = order==='mdy' ? [second,first] : [first,second];
+    const result = year+'-'+month.padStart(2,'0')+'-'+day.padStart(2,'0');
+    if (!validDate(result)) fail('Invalid calendar date');
+    return result;
+  }
+
+  function parseMoney(value) {
+    const cleaned = String(value).trim().replace(/^\((.+)\)$/,'-$1').replace(/£|\bGBP\b|\s/gi,'').replace(/−/g,'-');
+    if (!/^[+-]?(?:\d+|\d{1,3}(?:,\d{3})+)(?:\.\d{1,2})?$/.test(cleaned)) fail('Use a GBP amount with up to two decimal places');
+    const result = Math.round(Number(cleaned.replaceAll(',',''))*100);
+    if (!pence(result)) fail('Amount is too large');
+    return result;
+  }
+
+  function suggestion(description, amount) {
+    if (amount>0) return /\brent\b/.test(normal(description)) ? 'Rent received' : 'Other';
+    const name=normal(description);
+    if (/mortgage/.test(name)) return 'Mortgage payment';
+    if (/tesco|sainsbury|aldi|lidl|waitrose|asda|morrisons|grocery|grocer/.test(name)) return 'Groceries';
+    if (/restaurant|cafe|coffee|deliveroo|just eat/.test(name)) return 'Eating out';
+    if (/transport|rail|train|uber|tfl|fuel/.test(name)) return 'Transport';
+    if (/broadband|mobile|netflix|spotify|gym|subscription/.test(name)) return 'Bills & subscriptions';
+    if (/insurance/.test(name)) return 'Insurance';
+    if (/council tax/.test(name)) return 'Council tax';
+    if (/water|electricity|energy|utilities/.test(name)) return 'Utilities';
+    return 'Other';
+  }
+
+  function statement(input,{account,order}) {
+    if (!text(account,60)) fail('Enter a short account label');
+    const {names,rows}=csvTable(input);
+    if (rows.length>1000) fail('Import up to 1,000 rows at a time');
+    const find = (...options)=>names.findIndex(name=>options.includes(name));
+    const date=find('date','transactiondate','postingdate','bookingdate','valuedate','completeddate');
+    const description=find('description','transactiondescription','details','transactiondetails','merchant','payee','narrative','reference','memo');
+    const amount=find('amount','transactionamount','signedamount','amountgbp');
+    const debit=find('debit','debitamount','moneyout','paidout','withdrawal','withdrawals','paymentout');
+    const credit=find('credit','creditamount','moneyin','paidin','deposit','deposits','paymentin');
+    const currency=find('currency','currencycode','transactioncurrency');
+    if (date<0||description<0||(amount<0&&debit<0&&credit<0)) fail('CSV needs Date, Description and Amount, or Money in and Money out columns');
+    const counts=new Map(), imported=[];
+    for (const [index,row] of rows.entries()) {
+      try {
+        if (currency>=0 && row[currency] && row[currency].toUpperCase()!=='GBP') fail('Only GBP statements are supported');
+        const day=parseDate(row[date],order);
+        const label=row[description].slice(0,180);
+        if (!label) fail('Missing description');
+        const inValue=credit>=0&&row[credit]?parseMoney(row[credit]):0;
+        const outValue=debit>=0&&row[debit]?parseMoney(row[debit]):0;
+        const value=amount>=0 ? parseMoney(row[amount]) : Math.abs(inValue)-Math.abs(outValue);
+        if (!pence(value)) fail('Amount is too large');
+        if (!value) continue;
+        const group=key(day,normal(label),value);
+        const occurrence=(counts.get(group)||0)+1;
+        counts.set(group,occurrence);
+        imported.push({account,date:day,description:label,amount:value,occurrence,category:suggestion(label,value)});
+      } catch (error) { fail('Statement row '+(index+2)+': '+error.message); }
+    }
+    if (!imported.length) fail('No non-zero transactions were found');
+    return imported;
+  }
+
+  function matchingTransactions(property, row) {
+    return property.transactions.filter(t=>t.date===row.date && t.type===(row.amount>0?'income':'expense')
+      && Math.round(Number(t.amount)*100)===Math.abs(row.amount));
+  }
+
+  function applyStatement(property, finance, entries, makeId) {
+    const rows=finance.rows.slice(), transactions=property.transactions.slice();
+    const seen=new Set(rows.map(rowKey));
+    const linked=new Set(rows.filter(r=>r.scope==='property').map(r=>String(r.transactionId)));
+    let added=0, skipped=0;
+    for (const {row,destination,category} of entries) {
+      const identity=rowKey(row);
+      if (seen.has(identity)||destination==='skip') {skipped++;continue;}
+      if (!categories.includes(category)) fail('Choose a valid spending category');
+      let transactionId=null;
+      if (destination.startsWith('link:')) {
+        const match=matchingTransactions(property,row).find(t=>String(t.id)===destination.slice(5));
+        if (!match||linked.has(String(match.id))) fail('An existing transaction is unavailable or was selected twice');
+        transactionId=match.id;
+      } else if (destination.startsWith('property:')) {
+        const target=property.properties.find(p=>String(p.id)===destination.slice(9));
+        if (!target) fail('A selected property no longer exists');
+        transactionId=makeId();
+        transactions.push({id:transactionId,propertyId:target.id,type:row.amount>0?'income':'expense',category,amount:Math.abs(row.amount)/100,date:row.date,note:row.description,statementImport:true});
+      } else if (destination!=='personal') fail('Review every transaction before saving');
+      if (transactionId!==null) linked.add(String(transactionId));
+      rows.push({...row,category,scope:transactionId===null?'personal':'property',transactionId});
+      seen.add(identity);
+      added++;
+    }
+    const next={...finance,rows};
+    validate(next);
+    return {finance:next,transactions,added,skipped};
+  }
+
+  function monthRange(end,count) {
+    const [y,m]=end.split('-').map(Number);
+    return Array.from({length:count},(_,i)=>new Date(Date.UTC(y,m-count+i,1)).toISOString().slice(0,7));
+  }
+
+  function ledger(property,finance,scope,propertyId) {
+    if (scope==='personal') return finance.rows.filter(row=>row.scope==='personal');
+    const imported=new Map(finance.rows.filter(row=>row.scope==='property').map(row=>[String(row.transactionId),row]));
+    return property.transactions.filter(row=>!propertyId||String(row.propertyId)===String(propertyId)).map(row=>({
+      date:row.date, description:row.note||row.category||'Transaction',category:imported.get(String(row.id))?.category||row.category||'Other',
+      amount:Math.round(Number(row.amount)*100)*(row.type==='income'?1:-1)
+    })).filter(row=>validDate(row.date)&&pence(row.amount));
+  }
+
+  function timeline(rows,end,count) {
+    const months=new Map(monthRange(end,count).map(month=>[month,{month,income:0,mortgage:0,other:0,net:0,count:0}]));
+    for (const row of rows) {
+      const month=months.get(row.date.slice(0,7));
+      if (!month) continue;
+      month.count++;
+      if (row.amount>0) month.income+=row.amount;
+      else if (row.category==='Mortgage payment') month.mortgage-=row.amount;
+      else month.other-=row.amount;
+      month.net+=row.amount;
+    }
+    return [...months.values()];
+  }
+
+  function recurring(rows,end) {
+    const months=new Set(monthRange(end,6)), groups=new Map();
+    for (const row of rows) {
+      if (row.scope!=='personal'||row.amount>=0||!months.has(row.date.slice(0,7))) continue;
+      const merchant=normal(row.description).replace(/\b\d{4,}\b/g,'').replace(/\s+/g,' ').trim();
+      if (!merchant) continue;
+      const group=key(normal(row.account),merchant);
+      if (!groups.has(group)) groups.set(group,[]);
+      groups.get(group).push(row);
+    }
+    const found=[];
+    for (const [group,candidates] of groups) {
+      const ordered=candidates.slice().sort((a,b)=>b.date.localeCompare(a.date));
+      const latest=ordered[0];
+      const matching=[latest];
+      for (const row of ordered.slice(1)) {
+        const previous=matching.at(-1);
+        const distance=(dateFrom(previous.date)-dateFrom(row.date))/86400000;
+        if (distance>40) break;
+        if (distance>=24 && previous.date.slice(0,7)!==row.date.slice(0,7)
+          && Math.abs(row.amount-latest.amount)<=Math.max(100,Math.abs(latest.amount)*.15)) matching.push(row);
+      }
+      if (matching.length>=3) found.push({group,description:latest.description,amount:-latest.amount,dates:matching.map(r=>r.date)});
+    }
+    return found.sort((a,b)=>b.amount-a.amount);
+  }
+
+  function documentFields(input,kind) {
+    const {names,rows}=csvTable(input);
+    if (rows.length!==1) fail('Use one document row at a time');
+    const allowed=kind==='payslip'
+      ? ['employer','date','taxableYtd','payeYtd','pension','taxCode','annualPay','annualPaye']
+      : ['lender','date','balance','payment','rate','fixedEnd','year','annualInterest'];
+    const values={};
+    for (const field of allowed) {
+      const i=names.indexOf(header(field));
+      if (i>=0) values[field]=rows[0][i];
+    }
+    if (!values.date||!values[kind==='payslip'?'employer':'lender']) fail('Use the matching CSV template and fill in the required columns');
+    values.date=parseDate(values.date);
+    if (values.fixedEnd) values.fixedEnd=parseDate(values.fixedEnd);
+    return values;
+  }
+
+  function upsertDocument(finance,kind,values,propertyId) {
+    const money=(name,required=false)=>values[name]!==''&&values[name]!==undefined ? parseMoney(values[name]) : required?fail('Complete the required figures'):null;
+    const string=(name,max)=>String(values[name]??'').trim().slice(0,max);
+    const date=parseDate(values.date);
+    let list, identity, record;
+    if (kind==='payslip') {
+      list='payslips';identity=periodKey;
+      record={employer:string('employer',100),date,taxableYtd:money('taxableYtd',true),payeYtd:money('payeYtd',true),
+        pension:money('pension'),taxCode:string('taxCode',20)||null,annualPay:money('annualPay'),annualPaye:money('annualPaye')};
+    } else {
+      list='mortgages';identity=mortgageKey;
+      const rate=string('rate',20);
+      record={propertyId,date,lender:string('lender',100),balance:money('balance',true),payment:money('payment',true),
+        rate:rate===''?null:Number(rate),fixedEnd:values.fixedEnd?parseDate(values.fixedEnd):null,year:string('year',4)||null,annualInterest:money('annualInterest')};
+    }
+    const next={...finance,[list]:[...finance[list].filter(r=>identity(r)!==identity(record)),record]};
+    return validate(next);
+  }
+
+  function payroll(finance,year) {
+    const latest=new Map();
+    for (const row of finance.payslips) {
+      if (taxYear(row.date)!==year) continue;
+      const employer=normal(row.employer);
+      if (!latest.has(employer)||latest.get(employer).date<row.date) latest.set(employer,row);
+    }
+    return [...latest.values()];
+  }
+
+  return {empty,validate,categories,parseMoney,validDate,taxYear,rowKey,statement,matchingTransactions,applyStatement,ledger,timeline,recurring,documentFields,upsertDocument,payroll};
+});

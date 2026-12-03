@@ -125,7 +125,7 @@ function showAchievementUnlock(badges){
 }
 loadAchievements();reconcileAchievements();
 function header(){const now=new Date();$('#todayDate').textContent=new Intl.DateTimeFormat('en-GB',{weekday:'short',day:'numeric',month:'short'}).format(now);$('#breadcrumb').textContent='AMP / '+ui.page.toUpperCase();$('#topTitle').textContent=pageNames[ui.page]||'Dashboard';$('#settingsIcon').innerHTML=I('settings');$('#profileButton').innerHTML=avatarMarkup('profile-avatar-small');const nav=Object.keys(pageNames);$('#desktopNav').innerHTML=nav.map(p=>`<button class="side-item ${ui.page===p?'active':''}" data-page="${p}" ${ui.page===p?'aria-current="page"':''}>${I(pageIcons[p])}<span>${pageNames[p]}</span></button>`).join('');$('#mobileNav').innerHTML=nav.map(p=>`<button class="nav-item ${ui.page===p?'active':''}" data-page="${p}" ${ui.page===p?'aria-current="page"':''}>${I(pageIcons[p])}<span>${p==='home'?'Home':p==='discipline'?'Habits':p==='admin'?'Admin':pageNames[p]}</span></button>`).join('')}
-function go(p){if(ui.restoreBusy)return toast('Wait for the current backup operation to finish.');if(ui.taxDirty&&!confirm('Leave without saving your tax changes?'))return;ui.taxDirty=false;ui.taxOpen=false;ui.page=pageNames[p]?p:'home';ui.caseId=null;ui.goalId=null;ui.propertyId=null;history.replaceState(null,'','#'+ui.page);render();window.scrollTo({top:0,behavior:'smooth'})}
+function go(p){if(ui.restoreBusy)return toast('Wait for the current backup operation to finish.');if(ui.taxDirty&&!confirm('Leave without saving your tax changes?'))return;ui.taxDirty=false;ui.taxOpen=false;ui.financeOpen=false;ui.page=pageNames[p]?p:'home';ui.caseId=null;ui.goalId=null;ui.propertyId=null;history.replaceState(null,'','#'+ui.page);render();window.scrollTo({top:0,behavior:'smooth'})}
 function render(){header();let html=ui.page==='home'?homeView():ui.page==='property'?propertyView():ui.page==='discipline'?disciplineView():ui.page==='admin'?adminView():goalsView();$('#main').innerHTML=`<div class="page">${loadErrors.length?`<p class="private-caution">Some existing ${E(loadErrors.join(" and "))} data could not be read. Saving is blocked to protect it. Keep this browser data and seek recovery help.</p>`:""}${html}<p class="footer-note">AMP · Made for your own rhythm. Data is stored in this browser, not in your GitHub repository.</p></div>`;if(ui.page==='admin'&&ui.caseId)renderAttachments(ui.caseId);renderPhotos()}
 const metric=(label,value,note='',ic='chart',icClass='')=>`<div class="card metric-card"><div class="round-icon ${icClass}">${I(ic)}</div><span class="muted-label">${E(label)}</span><div class="metric-value">${E(value)}</div>${note?`<div class="metric-note">${E(note)}</div>`:''}</div>`;
 const cta=(label,act,extra='')=>`<button class="action-btn" data-action="${act}" ${extra}>${I('plus')} ${E(label)}</button>`;
@@ -182,10 +182,14 @@ function homeView(){const p=propertyStats(),todayChecks=checkCount(today()),admi
 function monthsBetween(a,b){let n=(b.getFullYear()-a.getFullYear())*12+b.getMonth()-a.getMonth();if(b.getDate()<a.getDate())n--;return Math.max(0,n)}
 function mortgageEstimate(p){const m=p.model||{},d=parseDate(m.baseDate);if(m.rateNeedsConfirmation)return {balance:num(p.mortgage),estimated:false};if(!d||m.baseBalance===''||m.baseBalance===undefined||m.rate===''||m.rate===undefined||m.monthlyPayment===''||m.monthlyPayment===undefined)return {balance:num(p.mortgage),estimated:false};let bal=num(m.baseBalance),r=num(m.rate)/1200,pay=num(m.monthlyPayment)+num(m.overpayment);for(let i=0,n=Math.min(1200,monthsBetween(d,new Date()));i<n&&bal>0;i++)bal=Math.max(0,bal*(1+r)-pay);return{balance:bal,estimated:true}}
 function valueEstimate(p){const m=p.model||{},d=parseDate(m.valueDate),g=Number(m.growth);if(!d||m.baseValue===''||m.baseValue===undefined||m.growth===''||m.growth===undefined||!Number.isFinite(g))return{value:num(p.value),estimated:false};const years=(new Date()-d)/(365.2425*864e5);return{value:num(m.baseValue)*Math.pow(1+g/100,years),estimated:true}}
-function propertyStats(){const vals=property.properties.map(p=>({p,m:mortgageEstimate(p),v:valueEstimate(p)}));const value=vals.reduce((a,x)=>a+x.v.value,0),debt=vals.reduce((a,x)=>a+x.m.balance,0),rent=vals.reduce((a,x)=>a+num(x.p.rent),0),monthlyMortgage=vals.reduce((a,x)=>a+num(x.p.payment),0),month=today().slice(0,7),expense=property.transactions.filter(t=>t.type==='expense'&&t.date.slice(0,7)===month).reduce((a,t)=>a+num(t.amount),0);return{value,debt,rent,monthlyMortgage,expense,cash:rent-monthlyMortgage-expense,equity:value-debt,ltv:value?debt/value*100:0,vals}}
-function propertyView(){if(ui.taxOpen)return AMPTaxUI.render({tax,property,year:ui.taxYear});const s=propertyStats();if(ui.propertyId){const p=property.properties.find(p=>p.id===ui.propertyId);if(p)return propertyDetail(p,s);ui.propertyId=null}return `<div class="page-intro"><div><span class="eyebrow">PROPERTY MANAGEMENT</span><h1>Portfolio overview.</h1><p>Keep your homes, mortgage projections and real transactions in one place.</p></div>${cta('Add property','newProperty')}</div><div class="metric-grid">${metric('TOTAL VALUE',money(s.value),'Valuation estimate','house','cream')}${metric('MORTGAGE DEBT',money(s.debt),'Projected where configured','wallet','blue')}${metric('MONTHLY RENT',money(s.rent),'Scheduled income','trend','purple')}${metric('MONTHLY CASH FLOW',money(s.cash),'Before tax and unrecorded costs','chart')}</div><div class="section-top"><h2>Your properties</h2><span class="muted-label">${property.properties.length} PROPERTIES</span></div><div class="card">${property.properties.length?property.properties.map(p=>{const v=valueEstimate(p),m=mortgageEstimate(p);return `<div class="property-row"><div class="property-summary">${profilePhotoId({kind:'property',propertyId:p.id})?`<span class="property-thumbnail">${photoImage(profilePhotoId({kind:'property',propertyId:p.id}),p.name+' property photo')}</span>`:''}<div><strong>${E(p.name)}</strong><div class="secondary-line">${money(v.value)} estimated value · ${money(m.balance)} mortgage<br>${money(p.rent)} rent / month · ${money(p.payment)} mortgage payment</div><div class="pill-row spacer-top"><span class="tag ${v.estimated?'':'gray'}">${v.estimated?'Projected':'Recorded value'}</span><span class="tag gray">${money(v.value-m.balance)} equity</span></div></div></div><button class="outline-btn mini-btn" data-action="openProperty" data-id="${E(p.id)}">Open ${I('chevronR')}</button></div>`}).join(''):`<div class="empty-state"><div class="round-icon cream">${I('building')}</div><h3>Start with your first property</h3><p>Add properties and figures whenever you're ready. Nothing is prefilled with personal information.</p>${cta('Add your first property','newProperty')}</div>`}</div><div class="section-top"><h2>Portfolio outlook</h2><span class="tag gray">Estimates</span></div><div class="metric-grid">${metric('ESTIMATED EQUITY',money(s.equity),'Value less debt','trend')}${metric('PORTFOLIO LTV',s.value?s.ltv.toFixed(1)+'%':'—','Loan to value','chart','blue')}${metric('MORTGAGE COVERAGE',`${s.vals.filter(x=>x.m.estimated).length}/${s.vals.length}`,'Projection-ready','calendar','purple')}${metric('EXPENSES THIS MONTH',money(s.expense),'Recorded expenses only','wallet','cream')}</div><div class="section-top"><h2>Recent transactions</h2><button class="light-btn mini-btn" data-action="newTransaction">${I('plus')} Add transaction</button></div><div class="card">${transactionsTable(property.transactions.slice().sort((a,b)=>String(b.date).localeCompare(String(a.date))).slice(0,8))}</div><div class="section-top"><h2>Tools & records</h2></div><div class="card"><p class="brief-note">Market value uses your own baseline plus an optional growth assumption; it is not a live property valuation. Mortgage projections assume your entered interest rate and payments remain unchanged.</p><div class="action-area"><button class="action-btn" data-action="openTax">${I('wallet')} UK tax calculator</button><a class="outline-btn" href="https://landregistry.data.gov.uk/app/ukhpi" target="_blank" rel="noopener noreferrer">${I('external')} UK House Price Index</a><a class="outline-btn" href="https://www.gov.uk/search-house-prices" target="_blank" rel="noopener noreferrer">${I('external')} Sold prices</a></div><p class="insight-note">Cash flow = scheduled rent − mortgage payments − expenses recorded this month; it excludes tax, vacancies and unrecorded costs.</p></div>`}
+function propertyStats(){const vals=property.properties.map(p=>({p,m:mortgageEstimate(p),v:valueEstimate(p)}));const value=vals.reduce((a,x)=>a+x.v.value,0),debt=vals.reduce((a,x)=>a+x.m.balance,0),rent=vals.reduce((a,x)=>a+num(x.p.rent),0),monthlyMortgage=vals.reduce((a,x)=>a+num(x.p.payment),0),month=today().slice(0,7),expense=property.transactions.filter(t=>t.type==='expense'&&t.date.slice(0,7)===month&&!(t.statementImport&&t.category==='Mortgage payment')).reduce((a,t)=>a+num(t.amount),0);return{value,debt,rent,monthlyMortgage,expense,cash:rent-monthlyMortgage-expense,equity:value-debt,ltv:value?debt/value*100:0,vals}}
+function propertyView(){if(ui.taxOpen)return AMPTaxUI.render({tax,property,year:ui.taxYear});if(ui.financeOpen)return financePage();const s=propertyStats();if(ui.propertyId){const p=property.properties.find(p=>p.id===ui.propertyId);if(p)return propertyDetail(p,s);ui.propertyId=null}return `<div class="page-intro"><div><span class="eyebrow">PROPERTY MANAGEMENT</span><h1>Portfolio overview.</h1><p>Keep your homes, mortgage projections and real transactions in one place.</p></div><div class="property-heading-actions"><button class="outline-btn" data-action="openFinance">${I('chart')} Finance</button>${cta('Add property','newProperty')}</div></div><div class="metric-grid">${metric('TOTAL VALUE',money(s.value),'Valuation estimate','house','cream')}${metric('MORTGAGE DEBT',money(s.debt),'Projected where configured','wallet','blue')}${metric('MONTHLY RENT',money(s.rent),'Scheduled income','trend','purple')}${metric('MONTHLY CASH FLOW',money(s.cash),'Before tax and unrecorded costs','chart')}</div><div class="section-top"><h2>Your properties</h2><span class="muted-label">${property.properties.length} PROPERTIES</span></div><div class="card">${property.properties.length?property.properties.map(p=>{const v=valueEstimate(p),m=mortgageEstimate(p);return `<div class="property-row"><div class="property-summary">${profilePhotoId({kind:'property',propertyId:p.id})?`<span class="property-thumbnail">${photoImage(profilePhotoId({kind:'property',propertyId:p.id}),p.name+' property photo')}</span>`:''}<div><strong>${E(p.name)}</strong><div class="secondary-line">${money(v.value)} estimated value · ${money(m.balance)} mortgage<br>${money(p.rent)} rent / month · ${money(p.payment)} mortgage payment</div><div class="pill-row spacer-top"><span class="tag ${v.estimated?'':'gray'}">${v.estimated?'Projected':'Recorded value'}</span><span class="tag gray">${money(v.value-m.balance)} equity</span></div></div></div><button class="outline-btn mini-btn" data-action="openProperty" data-id="${E(p.id)}">Open ${I('chevronR')}</button></div>`}).join(''):`<div class="empty-state"><div class="round-icon cream">${I('building')}</div><h3>Start with your first property</h3><p>Add properties and figures whenever you're ready. Nothing is prefilled with personal information.</p>${cta('Add your first property','newProperty')}</div>`}</div><div class="section-top"><h2>Portfolio outlook</h2><span class="tag gray">Estimates</span></div><div class="metric-grid">${metric('ESTIMATED EQUITY',money(s.equity),'Value less debt','trend')}${metric('PORTFOLIO LTV',s.value?s.ltv.toFixed(1)+'%':'—','Loan to value','chart','blue')}${metric('MORTGAGE COVERAGE',`${s.vals.filter(x=>x.m.estimated).length}/${s.vals.length}`,'Projection-ready','calendar','purple')}${metric('EXPENSES THIS MONTH',money(s.expense),'Recorded expenses only','wallet','cream')}</div><div class="section-top"><h2>Recent transactions</h2><button class="light-btn mini-btn" data-action="newTransaction">${I('plus')} Add transaction</button></div><div class="card">${transactionsTable(property.transactions.slice().sort((a,b)=>String(b.date).localeCompare(String(a.date))).slice(0,8))}</div><div class="section-top"><h2>Tools & records</h2></div><div class="card"><p class="brief-note">Market value uses your own baseline plus an optional growth assumption; it is not a live property valuation. Mortgage projections assume your entered interest rate and payments remain unchanged.</p><div class="action-area"><button class="action-btn" data-action="openTax">${I('wallet')} UK tax calculator</button><a class="outline-btn" href="https://landregistry.data.gov.uk/app/ukhpi" target="_blank" rel="noopener noreferrer">${I('external')} UK House Price Index</a><a class="outline-btn" href="https://www.gov.uk/search-house-prices" target="_blank" rel="noopener noreferrer">${I('external')} Sold prices</a></div><p class="insight-note">Cash flow = scheduled rent − mortgage payments − expenses recorded this month; it excludes tax, vacancies and unrecorded costs.</p></div>`}
 function transactionsTable(ts){if(!ts.length)return `<div class="empty-state"><div class="round-icon">${I('wallet')}</div><h3>No transactions recorded</h3><p>Track rent and property spending as they occur.</p></div>`;return `<div class="scroll-x"><table class="data-table"><thead><tr><th>Date</th><th>Category / Property</th><th>Amount</th><th></th></tr></thead><tbody>${ts.map(t=>`<tr><td class="nowrap">${E(formatDate(t.date,{day:'numeric',month:'short'}))}</td><td><strong>${E(t.category)}</strong><div class="item-meta">${E(property.properties.find(x=>x.id===t.propertyId)?.name||'Removed property')}${t.note?' · '+E(t.note):''}</div></td><td style="color:${t.type==='income'?'#26845c':'#bc6b57'}" class="nowrap">${t.type==='income'?'+':'−'}${money(t.amount)}</td><td><button class="icon-btn mini-btn" data-action="deleteTransaction" data-id="${E(t.id)}" aria-label="Delete transaction" style="width:32px;height:32px">${I('trash')}</button></td></tr>`).join('')}</tbody></table></div>`}
-function propertyDetail(p,s){const m=mortgageEstimate(p),v=valueEstimate(p),model=p.model||{},tx=property.transactions.filter(t=>t.propertyId===p.id).sort((a,b)=>b.date.localeCompare(a.date));const expiry=model.fixedEnd?formatDate(model.fixedEnd):'Not set';return `<div class="page-intro"><div><button class="text-btn" data-action="backProperty">${I('chevronL')} All properties</button><span class="eyebrow">YOUR PROPERTY</span><h1>${E(p.name)}</h1><p>Recorded figures, estimated equity and activity.</p></div><div class="property-heading-actions"><button class="outline-btn" data-action="editProperty" data-id="${E(p.id)}">${I('edit')} Edit</button><button class="outline-btn" data-action="choosePropertyPhoto" data-id="${E(p.id)}">${profilePhotoId({kind:'property',propertyId:p.id})?'Change photo':'Add photo'}</button></div></div>${propertyPhotoView(p)}<div class="metric-grid">${metric('VALUE',money(v.value),v.estimated?'Projected':'Recorded baseline','house','cream')}${metric('MORTGAGE',money(m.balance),m.estimated?'Projected':'Recorded balance','wallet','blue')}${metric('EQUITY',money(v.value-m.balance),'Estimated','trend')}${metric('LTV',v.value?(m.balance/v.value*100).toFixed(1)+'%':'—','Loan to value','chart','purple')}</div><div class="split-grid spacer-top"><div class="card"><div class="small-row"><h3>Mortgage & valuation</h3><button class="light-btn mini-btn" data-action="propertyModel" data-id="${E(p.id)}">${I('edit')} Edit projections</button></div><div class="home-line"><span class="brief-note">Lender</span><strong>${E(p.lender||'Not set')}</strong></div><div class="home-line"><span class="brief-note">Interest rate setting</span><strong>${model.rate!==undefined&&model.rate!==''?E(model.rate)+'%':'Not set'}</strong></div><div class="home-line"><span class="brief-note">Monthly mortgage payment</span><strong>${money(p.payment)}</strong></div><div class="home-line"><span class="brief-note">Monthly rent</span><strong>${money(p.rent)}</strong></div><div class="home-line"><span class="brief-note">Regular overpayment</span><strong>${money(model.overpayment)}</strong></div><div class="home-line"><span class="brief-note">Fixed rate ends</span><strong>${E(expiry)}</strong></div><p class="insight-note" style="margin-top:16px">Your projections are indicative, not lender-confirmed balances or property valuations.</p></div><div class="card"><h3>Connected Life Admin</h3><p class="brief-note">When something needs chasing — tenant correspondence, a bill, an insurance claim — create an admin case linked to this property.</p><button class="action-btn" data-action="propertyToCase" data-id="${E(p.id)}">${I('plus')} New admin case</button><div class="divider"></div><button class="danger-btn mini-btn" data-action="deleteProperty" data-id="${E(p.id)}">${I('trash')} Delete property</button></div></div>${propertyEvidenceView(p)}<div class="section-top"><h2>Transactions</h2><button class="light-btn mini-btn" data-action="newTransaction" data-id="${E(p.id)}">${I('plus')} Add transaction</button></div><div class="card">${transactionsTable(tx)}</div>`}
+function propertyDetail(p,s){const m=mortgageEstimate(p),v=valueEstimate(p),model=p.model||{},tx=property.transactions.filter(t=>t.propertyId===p.id).sort((a,b)=>b.date.localeCompare(a.date));const expiry=model.fixedEnd?formatDate(model.fixedEnd):'Not set';return `<div class="page-intro"><div><button class="text-btn" data-action="backProperty">${I('chevronL')} All properties</button><span class="eyebrow">YOUR PROPERTY</span><h1>${E(p.name)}</h1><p>Recorded figures, estimated equity and activity.</p></div><div class="property-heading-actions"><button class="outline-btn" data-action="openFinance" data-id="${E(p.id)}">${I('chart')} Finance</button><button class="outline-btn" data-action="editProperty" data-id="${E(p.id)}">${I('edit')} Edit</button><button class="outline-btn" data-action="choosePropertyPhoto" data-id="${E(p.id)}">${profilePhotoId({kind:'property',propertyId:p.id})?'Change photo':'Add photo'}</button></div></div>${propertyPhotoView(p)}<div class="metric-grid">${metric('VALUE',money(v.value),v.estimated?'Projected':'Recorded baseline','house','cream')}${metric('MORTGAGE',money(m.balance),m.estimated?'Projected':'Recorded balance','wallet','blue')}${metric('EQUITY',money(v.value-m.balance),'Estimated','trend')}${metric('LTV',v.value?(m.balance/v.value*100).toFixed(1)+'%':'—','Loan to value','chart','purple')}</div><div class="split-grid spacer-top"><div class="card"><div class="small-row"><h3>Mortgage & valuation</h3><button class="light-btn mini-btn" data-action="propertyModel" data-id="${E(p.id)}">${I('edit')} Edit projections</button></div><div class="home-line"><span class="brief-note">Lender</span><strong>${E(p.lender||'Not set')}</strong></div><div class="home-line"><span class="brief-note">Interest rate setting</span><strong>${model.rate!==undefined&&model.rate!==''?E(model.rate)+'%':'Not set'}</strong></div><div class="home-line"><span class="brief-note">Monthly mortgage payment</span><strong>${money(p.payment)}</strong></div><div class="home-line"><span class="brief-note">Monthly rent</span><strong>${money(p.rent)}</strong></div><div class="home-line"><span class="brief-note">Regular overpayment</span><strong>${money(model.overpayment)}</strong></div><div class="home-line"><span class="brief-note">Fixed rate ends</span><strong>${E(expiry)}</strong></div><p class="insight-note" style="margin-top:16px">Your projections are indicative, not lender-confirmed balances or property valuations.</p></div><div class="card"><h3>Connected Life Admin</h3><p class="brief-note">When something needs chasing — tenant correspondence, a bill, an insurance claim — create an admin case linked to this property.</p><button class="action-btn" data-action="propertyToCase" data-id="${E(p.id)}">${I('plus')} New admin case</button><div class="divider"></div><button class="danger-btn mini-btn" data-action="deleteProperty" data-id="${E(p.id)}">${I('trash')} Delete property</button></div></div>${propertyEvidenceView(p)}${propertyMortgageFinance(p)}<div class="section-top"><h2>Transactions</h2><button class="light-btn mini-btn" data-action="newTransaction" data-id="${E(p.id)}">${I('plus')} Add transaction</button></div><div class="card">${transactionsTable(tx)}</div>`}
+function propertyMortgageFinance(p){
+ try{return AMPFinanceUI.mortgagePanel(financeData(),p.id)}
+ catch(error){return '<p class="private-caution">Mortgage statement figures could not be read.</p>'}
+}
 function propertyEvidenceView(p){
  const info=p.documentEvidence;if(!info||typeof info!=='object')return '';
  const sources=Array.isArray(info.sources)?info.sources:[];
@@ -217,6 +221,12 @@ const field=(label,name,type='text',val='',opts='')=>`<label class="form-field">
 const area=(label,name,val='')=>`<label class="form-field wide">${E(label)}<textarea name="${name}" maxlength="1200">${E(val||'')}</textarea></label>`;
 const choose=(label,name,items,val='')=>`<label class="form-field">${E(label)}<select name="${name}">${items.map(it=>{let [value,text]=Array.isArray(it)?it:[it,it];return `<option value="${E(value)}" ${String(value)===String(val)?'selected':''}>${E(text)}</option>`}).join('')}</select></label>`;
 function modalForm(kind,payload={}){let title='',body='',submit='Save',form=true;const g=app.goals.find(g=>g.id===payload.id),c=app.cases.find(c=>c.id===payload.id),p=property.properties.find(p=>p.id===payload.id);const step=g?.steps.find(s=>s.id===payload.step);switch(kind){
+case 'financeImport':title='Import bank statement';submit='Review transactions';body=`<p class="brief-note">Choose a GBP CSV from your bank. Use the same account label when importing each month so AMP can check for duplicates. Your file is read on this device.</p><div class="form-grid">${field('Account label','account','text','','required maxlength="60"')}${choose('Date format','dateOrder',[['dmy','Day / month / year (UK)'],['mdy','Month / day / year']], 'dmy')}<label class="form-field wide">Bank CSV<input type="file" name="statementFile" accept=".csv,text/csv" required></label></div>`;break;
+case 'financeReview':title='Review statement transactions';submit='Save reviewed transactions';body=AMPFinanceUI.importReview(property,financeData(),payload.draft);break;
+case 'financePayslip':{const r=financeData().payslips.find(r=>r.employer===payload.id&&r.date===payload.date);title=r?'Edit payslip figures':'Record payslip figures';body=AMPFinanceUI.documentForm('payslip',AMPFinanceUI.displayDocument(r));break;}
+case 'financeMortgage':{if(!p&&!property.properties.some(r=>String(r.id)===String(payload.id)))return;
+ const r=financeData().mortgages.find(r=>String(r.propertyId)===String(payload.id)&&r.date===payload.date);title=r?'Edit mortgage statement':'Record mortgage statement';body=AMPFinanceUI.documentForm('mortgage',AMPFinanceUI.displayDocument(r));break;}
+case 'financeReserve':{const reserve=financeData().reserves.find(r=>r.year===ui.financeYear);title='Tax reserve';body=field('Amount set aside (£)','reserve','number',reserve?reserve.amount/100:'','required min="0" max="1000000000" step="0.01"');break;}
 case 'plannerTask':{const task=plannerTasks().find(t=>t.id===payload.id);if(!plannerListValid(app)||(payload.id&&!task))return;title=task?'Edit task':'Add a task';body=`<div class="form-grid planner-task-form"><div class="form-field wide">${field('Task','taskTitle','text',task?.title||'','required maxlength="120" autocomplete="off"')}</div>${field('Date','taskDate','date',task?.date||plannerDay(),'required')}${field('Time','taskTime','time',task?.time||'','required')}${field('Duration in minutes (optional)','taskDuration','number',task?.duration||'','min="0" max="1440" step="1"')}${task?`<div class="form-field"><button class="danger-btn" type="button" data-action="deletePlannerTask" data-id="${E(task.id)}">${I('trash')} Remove task</button></div>`:''}</div>`;submit=task?'Save changes':'Add task';break;}
 case 'profile':{const raw=AMPProfile.getRaw();loadProfile(raw);loadAchievements();ui.profileExpectedRaw=raw;}title='Your profile';body=`<div class="profile-editor">${avatarMarkup('profile-avatar-editor')}<div><p class="brief-note">A little more you. Your photo stays on this device and is included when you export a backup. Photos save immediately; use Save profile for your name and status.</p><div class="pill-row"><button class="outline-btn mini-btn" type="button" data-action="chooseAvatar">${profile.avatarPhotoId?'Change photo':'Add your photo'}</button>${profile.avatarPhotoId?'<button class="outline-btn mini-btn" type="button" data-action="removeAvatar">Remove photo</button>':''}</div></div></div><div class="profile-fields">${field('Your name (optional)','displayName','text',profile.displayName,'maxlength="60" autocomplete="nickname"')}${field('Status (optional)','status','text',profile.status||'','maxlength="160" placeholder="What’s on your mind?"')}</div>${profileError?'<p class="private-caution">Your existing profile could not be read. It has been retained; editing is stopped to protect it.</p>':''}${profileBadgesView()}`;submit='Save profile';break;
 case 'badgePoints':{loadAchievements();const habit=app.habits.find(h=>String(h.id)===String(payload.id)),badge=achievements.badges.find(b=>String(b.habitId)===String(payload.id));if(!habit&&!badge)return;title='Badge points';body=`<p class="brief-note">Choose points for <strong>${E(habit?.name||badge.habitName)}</strong>. A new badge unlocks after each seven-day consistency block. Changing this value recalculates past weekly and monthly reviews too.</p>${field('Points per badge','points','number',AMPAchievements.pointValue(achievements,payload.id),'required min="0" max="1000" step="1"')}`;submit='Save points';break;}
@@ -245,7 +255,7 @@ case 'backup':title='Backup & privacy';form=false;body=`<div class="private-caut
 default:return}
 ui.modal={kind,...payload};$('#modalContent').innerHTML=`<div class="modal-inside"><div class="modal-head"><h2>${E(title)}</h2><button class="modal-close" data-action="closeModal" aria-label="Close">${I('close')}</button></div>${form?`<form id="modalForm" data-form="${E(kind)}">${body}<div class="form-actions"><button class="outline-btn" type="button" data-action="closeModal">Cancel</button><button class="action-btn" type="submit">${I('check')} ${E(submit)}</button></div></form>`:body}</div>`;const m=$('#modal');if(!m.open)m.showModal();if(kind==='profile'){setPhotoBusy(profileBusy);if(profileError)for(const button of $$('#modalForm button:not([data-action="closeModal"])'))button.disabled=true;renderPhotos()}}
 function closeModal(){const m=$('#modal');if(m.open)m.close();ui.modal=null}
-function handleSubmit(event){if(ui.restoreBusy){event.preventDefault();toast('Wait for the current backup operation to finish.');return}if(handleReviewSubmit(event))return;if(handleTaxSubmit(event))return;if(event.target.id!=='modalForm')return;event.preventDefault();const f=event.target,data=Object.fromEntries(new FormData(f).entries()),kind=ui.modal?.kind,id=ui.modal?.id;let message='Saved';if(kind==='profile'){saveProfileDetails(f);return}if(kind==='badgePoints'){saveBadgePoints(f,id);return}if(kind==='plannerTask'){plannerSubmit(data,id);return}if(kind==='calendarSync'){setupCalendar(data);return}switch(kind){
+function handleSubmit(event){if(ui.restoreBusy){event.preventDefault();toast('Wait for the current backup operation to finish.');return}if(handleReviewSubmit(event))return;if(handleTaxSubmit(event))return;if(['financeRangeForm','financeYearForm','financeScenarioForm'].includes(event.target.id)){event.preventDefault();applyFinanceFilter(event.target);return}if(event.target.id!=='modalForm')return;event.preventDefault();const f=event.target,data=Object.fromEntries(new FormData(f).entries()),kind=ui.modal?.kind,id=ui.modal?.id;let message='Saved';if(kind==='profile'){saveProfileDetails(f);return}if(kind==='badgePoints'){saveBadgePoints(f,id);return}if(kind==='plannerTask'){plannerSubmit(data,id);return}if(kind==='calendarSync'){setupCalendar(data);return}if(kind?.startsWith('finance')){submitFinanceForm(f,data,ui.modal);return}switch(kind){
 case 'goal':{const target=app.goals.find(g=>g.id===id);if(!data.name.trim())return;if(target){Object.assign(target,{name:data.name.trim().slice(0,100),description:data.description.slice(0,1200),due:data.due,related:data.related});message='Goal updated'}else{const g={id:uid(),name:data.name.trim().slice(0,100),description:data.description.slice(0,1200),due:data.due,related:data.related,archived:false,steps:[],createdAt:today()};app.goals.push(g);ui.goalId=g.id;message='Journey created'}break}
 case 'step':{const g=app.goals.find(g=>g.id===id);if(!g||!data.name.trim())return;const s=g.steps.find(s=>s.id===ui.modal.step);if(s){Object.assign(s,{name:data.name.trim().slice(0,130),due:data.due,note:data.note.slice(0,1200)});message='Checkpoint updated'}else{g.steps.push({id:uid(),name:data.name.trim().slice(0,130),due:data.due,note:data.note.slice(0,1200),done:false});message='Checkpoint added'}break}
 case 'habit':{if(!data.name.trim())return;const h=app.habits.find(h=>h.id===id);if(h){h.name=data.name.trim().slice(0,60);h.color=data.color}else app.habits.push({id:uid(),name:data.name.trim().slice(0,60),color:data.color});message='Habit saved';break}
@@ -300,8 +310,24 @@ case 'prevPeriod':case 'nextPeriod':{let n=act==='prevPeriod'?-1:1;if(ui.calenda
 case 'todayCalendar':ui.selectedDate=today();ui.calendarAnchor=startMonth(new Date());render();break;
 case 'selectDay':ui.selectedDate=b.dataset.date;if(ui.calendarView==='month')ui.calendarAnchor=startMonth(parseDate(ui.selectedDate));render();break;
 case 'miniSelectDay':ui.selectedDate=b.dataset.date;ui.calendarAnchor=startMonth(parseDate(ui.selectedDate));ui.calendarView='month';render();break;
+case 'openFinance':openFinance(id);break;
+case 'backFinance':ui.financeOpen=false;ui.propertyId=ui.financeReturnProperty;render();break;
+case 'financeTab':ui.financeView=b.dataset.value;ui.financeEnd=null;ui.financeMonth=null;render();document.querySelector(`[data-action="financeTab"][data-value="${ui.financeView}"]`)?.focus();break;
+case 'financeMonth':ui.financeMonth=b.dataset.value;render();document.querySelector(`[data-action="financeMonth"][data-value="${ui.financeMonth}"]`)?.focus();break;
+case 'financePayslip':case 'financeMortgage':case 'financeReserve':case 'financeImport':
+ try{modalForm(act,{id,date:b.dataset.value})}catch(error){toast(error.message)}break;
+case 'financeRepeat':
+ try{financeUpdate(({property,finance})=>({...property,finance:{...finance,repeatReviews:[...finance.repeatReviews.filter(r=>r.group!==id),...(b.dataset.value==='suggested'?[]:[{group:id,status:b.dataset.value}])]}}),'Repeat expense review saved')}catch(error){toast(error.message)}break;
+case 'financeBulkPersonal':case 'financeBulkSkip':
+ for(const select of $$('#modalForm select[name^="destination_"]')){
+  if(!select.value&&(act==='financeBulkSkip'||!select.hasAttribute('data-finance-match')))select.value=act==='financeBulkSkip'?'skip':'personal';
+ }
+ break;
+case 'financeTemplate':financeTemplate(b.dataset.value);break;
+case 'financeAccountant':try{financeAccountant()}catch(error){toast(error.message)}break;
+case 'openFinanceTax':ui.taxYear=ui.financeYear;ui.taxOpen=true;ui.taxDirty=false;render();window.scrollTo({top:0,behavior:'smooth'});break;
 case 'newProperty':modalForm('property');break;
-case 'openProperty':ui.propertyId=id;render();window.scrollTo({top:0,behavior:'smooth'});break;
+case 'openProperty':ui.propertyId=property.properties.find(p=>String(p.id)===id)?.id??null;render();window.scrollTo({top:0,behavior:'smooth'});break;
 case 'backProperty':ui.propertyId=null;render();break;
 case 'editProperty':modalForm('property',{id});break;
 case 'propertyModel':modalForm('model',{id});break;
@@ -314,7 +340,7 @@ case 'editCase':modalForm('case',{id});break;
 case 'openCase':ui.page='admin';ui.caseId=id;render();window.scrollTo({top:0,behavior:'smooth'});break;
 case 'backCases':ui.caseId=null;render();break;
 case 'caseFilter':ui.caseFilter=b.dataset.value;render();break;
-case 'caseToProperty':ui.page='property';ui.propertyId=id;ui.caseId=null;render();break;
+case 'caseToProperty':ui.financeOpen=false;ui.page='property';ui.propertyId=id;ui.caseId=null;render();break;
 case 'addCaseUpdate':modalForm('update',{id});break;
 case 'markCaseResolved':case 'reopenCase':c=app.cases.find(c=>c.id===id);if(c){c.status=act==='markCaseResolved'?'resolved':'action';c.history??=[];c.history.push({date:today(),title:c.status==='resolved'?'Case resolved':'Case reopened',body:''});mutateAndRender(c.status==='resolved'?'Case resolved':'Case reopened')}break;
 case 'deleteCase':if(confirm('Delete this case, its updates and attached files?')){app.cases=app.cases.filter(c=>c.id!==id);deleteCaseDocs(id).catch(()=>{});ui.caseId=null;mutateAndRender('Case deleted')}break;
@@ -430,7 +456,7 @@ async function importAll(file){
  if(!file)return;if(profileBusy||ui.restoreBusy)return toast('Wait for the current photo or backup to finish.');if(file.size>70*1024*1024)return toast('Backup too large');ui.restoreBusy=true;
  try{
   const raw=AMPBackup.validate(JSON.parse(await file.text()));
-  if(!confirm('Replace ALL current AMP records, documents and tax settings with this backup? Older v1 backups do not include tax settings. Backups without a profile/photo section keep your current profile and photos. Backups without a planner tasks section keep your current planner tasks. A recovery copy of your current data will be kept.'))return;
+  if(!confirm('Replace ALL current AMP records, documents and tax settings with this backup? Older v1 backups do not include tax settings. Backups without a profile/photo section keep your current profile and photos. Backups without planner tasks or Finance details keep those current records. A recovery copy of your current data will be kept.'))return;
   const restored=await AMPBackup.restore(raw,{storageKeys:{app:AMP_KEY,property:PROPERTY_KEY,tax:TAX_KEY,personalization:AMPProfile.storageKey,achievements:AMPAchievements.storageKey}});
   loadProfile();app=restored.app;property=restored.property;tax=restored.tax;loadErrors=[];loadAchievements();reconcileAchievements();
   closeModal();ui.page='home';ui.caseId=null;ui.goalId=null;ui.propertyId=null;ui.taxOpen=false;ui.taxDirty=false;render();toast('Backup restored. Previous data is available as a recovery copy.');scheduleCalendar();
@@ -449,6 +475,138 @@ async function importMissing(file){
  }catch(e){toast('Additions stopped: '+e.message)}finally{ui.restoreBusy=false}
 }
 async function exportRecovery(){try{const payload=await AMPBackup.readRecovery();if(!payload)return toast('No previous restore recovery copy is saved.');downloadBlob(new Blob([JSON.stringify(payload)],{type:'application/json'}),'AMP-recovery-'+today()+'.json')}catch(e){toast('Recovery unavailable: '+e.message)}}
+// Finance uses the existing property key and writes only after explicit review.
+function financeData() {
+ return property.finance===undefined?AMPFinance.empty():AMPFinance.validate(property.finance);
+}
+function financeUpdate(change,message) {
+ if(ui.restoreBusy||loadErrors.length)throw Error('Existing AMP records could not be read safely');
+ const raw=localStorage.getItem(PROPERTY_KEY);
+ const saved=raw===null?{properties:[],transactions:[]}:JSON.parse(raw);
+ if(JSON.stringify(saved)!==JSON.stringify(property)){
+  load();render();throw Error('Property records changed in another tab. Open Finance again and retry');
+ }
+ const next=change({property,finance:financeData()});
+ AMPFinance.validate(next.finance);
+ localStorage.setItem(PROPERTY_KEY,JSON.stringify(next));
+ property=next;
+ closeModal();
+ render();
+ toast(message);
+}
+function openFinance(propertyId='') {
+ ui.financeReturnProperty=ui.propertyId;
+ ui.propertyId=null;
+ ui.financeOpen=true;
+ ui.financeView='property';
+ ui.financeProperty=propertyId;
+ ui.financeYear=AMPTax.years.includes(AMPFinance.taxYear(today()))?AMPFinance.taxYear(today()):AMPTax.years.at(-1);
+ ui.financeMonth=null;
+ ui.financeEnd=null;
+ ui.financeScenario=0;
+ render();
+ window.scrollTo({top:0});
+}
+function financePage() {
+ try{return AMPFinanceUI.render({property,finance:financeData(),tax,ui,today:today()})}
+ catch(error){return `<button class="text-btn" data-action="backFinance">← Property overview</button><p class="private-caution">Finance could not be opened. ${E(error.message)}</p>`}
+}
+async function prepareFinanceStatement(form,data) {
+ const file=form.elements.statementFile.files[0];
+ if(!file||file.size>2*1024*1024)throw Error('Choose a bank CSV under 2 MB');
+ const modal=ui.modal;
+ const csv=await file.text();
+ if(ui.restoreBusy||ui.modal!==modal)return;
+ const draft=AMPFinance.statement(csv,{account:data.account.trim(),order:data.dateOrder});
+ modalForm('financeReview',{draft});
+}
+async function submitFinanceForm(form,data,modal) {
+ try {
+  if(modal.kind==='financeImport'){await prepareFinanceStatement(form,data);return;}
+  if(modal.kind==='financeReview'){
+   const entries=modal.draft.map((row,i)=>({row,destination:data['destination_'+i]||'skip',category:data['category_'+i]||row.category}));
+   const result=AMPFinance.applyStatement(property,financeData(),entries,uid);
+   if(!result.added){closeModal();toast('No new transactions were saved.');return;}
+   ui.financeEnd=null;ui.financeMonth=null;
+   financeUpdate(({property})=>({...property,finance:result.finance,transactions:result.transactions}),
+    `${result.added} statement transactions saved · ${result.skipped} skipped`);
+   return;
+  }
+  if(modal.kind==='financeReserve'){
+   const amount=AMPFinance.parseMoney(data.reserve);
+   if(amount<0)throw Error('Enter a non-negative reserve');
+   const year=ui.financeYear;
+   financeUpdate(({property,finance})=>({...property,finance:{...finance,reserves:[...finance.reserves.filter(r=>r.year!==year),{year,amount}]}}),'Tax reserve saved');
+   return;
+  }
+  const kind=modal.kind==='financePayslip'?'payslip':'mortgage';
+  const target=kind==='mortgage'?property.properties.find(p=>String(p.id)===String(modal.id)):null;
+  if(kind==='mortgage'&&!target)throw Error('This property is unavailable');
+  financeUpdate(({property,finance})=>({...property,finance:AMPFinance.upsertDocument(finance,kind,data,target?.id)}),kind==='payslip'?'Payslip figures saved':'Mortgage statement figures saved');
+ }catch(error){toast(error.message)}
+}
+function applyFinanceFilter(form) {
+ const data=Object.fromEntries(new FormData(form));
+ if(form.id==='financeScenarioForm'){
+  const contribution=Number(data.contribution);
+  if(!Number.isFinite(contribution)||contribution<0||contribution>1000000){toast('Enter a valid contribution');return;}
+  ui.financeScenario=contribution;
+ }else if(form.id==='financeYearForm'){
+  if(AMPTax.years.includes(data.year)){ui.financeYear=data.year;ui.financeScenario=0;}
+ }else{
+  if(!AMPFinance.validDate(data.end+'-01')||!['1','3','6','12'].includes(data.months)){toast('Choose a valid month and period');return;}
+  ui.financeEnd=data.end;
+  ui.financeMonths=Number(data.months);
+  if(ui.financeView!=='personal')ui.financeProperty=data.property||'';
+  ui.financeMonth=null;
+ }
+ render();
+}
+function financeTemplate(kind) {
+ const header=kind==='payslip'?'employer,date,taxableYtd,payeYtd,pension,taxCode,annualPay,annualPaye'
+  :'lender,date,balance,payment,rate,fixedEnd,year,annualInterest';
+ downloadBlob(new Blob([header+'\r\n'],{type:'text/csv'}),'AMP-'+kind+'-template.csv');
+}
+async function readFinanceDocument(input) {
+ const file=input.files[0], modal=ui.modal;
+ if(!file||!modal)return;
+ try {
+  if(file.size>2*1024*1024)throw Error('Choose a CSV under 2 MB');
+  const values=AMPFinance.documentFields(await file.text(),input.dataset.financeDocument);
+  if(ui.modal!==modal||ui.restoreBusy)return;
+  const form=$('#modalForm');
+  for(const [name,value] of Object.entries(values)){
+   if(form.elements[name].type==='number'&&value!==''){
+    form.elements[name].value=String(name==='rate'?Number(value.replace(/%$/,'')):AMPFinance.parseMoney(value)/100);
+   }else form.elements[name].value=value;
+  }
+  toast('Review the figures before saving');
+ }catch(error){toast(error.message)}
+}
+function financeAccountant() {
+ const year=ui.financeYear,finance=financeData(),rows=AMPTaxUI.records(property,year),settings=tax.years[year]||{};
+ const pending=new Map(rows.map(t=>[t.id,AMPTaxUI.totals({...settings,rentMode:'records',financeMode:'records'},[t]).pending]));
+ const csv=[['Type','Date','Property or employer','Description','Amount GBP','Tax treatment','Eligible GBP']];
+ for(const t of rows){
+  const r=settings.transactions?.[t.id];
+  csv.push(['Property transaction',t.date,property.properties.find(p=>p.id===t.propertyId)?.name||'',t.category,t.amount,pending.get(t.id)?'Review needed':r.treatment,pending.get(t.id)?'':r.amount]);
+ }
+ for(const r of AMPFinance.payroll(finance,year)) {
+  csv.push(['Payslip taxable pay YTD',r.date,r.employer,'Latest payslip',r.taxableYtd/100,'','']);
+  csv.push(['Payslip PAYE YTD',r.date,r.employer,'Latest payslip',r.payeYtd/100,'','']);
+ }
+ for(const p of property.properties){
+  const r=finance.mortgages.filter(r=>String(r.propertyId)===String(p.id)&&r.year===year&&r.annualInterest!==null).sort((a,b)=>b.date.localeCompare(a.date))[0];
+  if(r)csv.push(['Lender annual interest',r.date,p.name,r.lender,r.annualInterest/100,'Confirm eligibility','']);
+ }
+ const cell=value=>{
+  const text=String(value??'');
+  return '"'+(/^[\s]*[=+\-@]/.test(text)&&typeof value!=='number'?"'":'')+text.replaceAll('"','""')+'"';
+ };
+ const content=csv.map(row=>row.map(cell).join(',')).join('\r\n')+'\r\n';
+ downloadBlob(new Blob([content],{type:'text/csv;charset=utf-8'}),`AMP-accountant-${year}-${Number(year)+1}.csv`);
+}
+
 function handleTaxSubmit(event){
  const f=event.target;if(!['taxForm','taxYearForm'].includes(f.id))return false;event.preventDefault();if(ui.restoreBusy){toast('Wait for the current backup operation to finish.');return true}
  if(f.id==='taxYearForm'){
@@ -476,6 +634,7 @@ $('#mobileNav').addEventListener('click',handleAction);
 $('.topbar').addEventListener('click',handleAction);
 $('#modal').addEventListener('click',handleAction);
 document.addEventListener('submit',handleSubmit);
+$('#modal').addEventListener('change',event=>{if(event.target.dataset.financeDocument)readFinanceDocument(event.target)});
 $('#modal').addEventListener('click',e=>{if(e.target.id==='modal')closeModal()});
 $('#modal').addEventListener('close',()=>{ui.modal=null});
 $('#achievementDialog').addEventListener('click',e=>{if(e.target.closest('[data-action="closeAchievement"]')||e.target.id==='achievementDialog')$('#achievementDialog').close()});

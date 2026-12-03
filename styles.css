@@ -94,3 +94,40 @@
  min-height:1.2em;
  text-align:left;
 }
+
+/* Finance uses the existing Property cards, buttons and colour palette. */
+.finance-tabs{display:flex;flex-wrap:wrap;gap:4px;margin-bottom:12px}
+.finance-filter{display:flex;flex-wrap:wrap;gap:12px;align-items:end;margin-top:12px}
+.finance-filter .form-field{flex:1 1 135px;min-width:0}
+.finance-filter .form-field input,.finance-filter .form-field select{max-width:100%;min-width:0;box-sizing:border-box}
+.finance-card{min-width:0;overflow-wrap:anywhere}
+.finance-card h2{margin-top:0;font-size:19px}
+.finance-card details{margin-top:10px}
+.finance-legend{gap:12px;margin:8px 0;color:var(--muted);font-size:13px}
+.finance-legend span{display:inline-flex;gap:5px;align-items:center}
+.finance-legend i{width:9px;height:9px;border-radius:2px}
+.finance-in{background:#2d845f}
+.finance-out{background:#be7858}
+.finance-chart{display:grid;grid-template-columns:repeat(var(--months),minmax(0,1fr));gap:3px;margin-top:8px}
+.finance-month{border:1px solid transparent;border-radius:8px;background:transparent;color:var(--forest);min-width:0;padding:4px 0}
+.finance-month[aria-pressed="true"]{background:#eef6ef;border-color:#c8e3d0}
+.finance-month small{font-size:11px}
+.finance-bars{height:96px;display:flex;gap:2px;align-items:flex-end;justify-content:center;border-bottom:1px solid var(--border)}
+.finance-bars i{width:min(20px,39%);border-radius:3px 3px 0 0}
+.finance-net-chart{display:block;width:100%;height:90px}
+.finance-net-chart line{stroke:var(--border);vector-effect:non-scaling-stroke}
+.finance-net-chart polyline{fill:none;stroke:#2d845f;stroke-width:2;vector-effect:non-scaling-stroke}
+.finance-category{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:3px 10px;margin-top:10px}
+.finance-category>.bar{grid-column:1/-1}
+.finance-repeat{border-top:1px solid var(--border);padding-top:8px}
+.finance-repeat summary{padding:5px 0}
+.finance-import-row{display:grid;grid-template-columns:minmax(0,1.2fr) minmax(0,1fr) minmax(0,1fr);gap:10px;align-items:center;border-bottom:1px solid var(--border);padding:10px 0}
+.finance-import-row strong,.finance-card .home-line>span{overflow-wrap:anywhere}
+.finance-import-row .form-field,.finance-import-row select{min-width:0;max-width:100%}
+@media(max-width:620px){
+ .finance-chart{grid-template-columns:repeat(min(var(--months),6),minmax(0,1fr))}
+ .finance-bars{height:65px}
+ .finance-import-row{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}
+ .finance-import-row>div:first-child{grid-column:1/-1}
+}
+@media(max-width:365px){.finance-chart{grid-template-columns:repeat(min(var(--months),4),minmax(0,1fr))}}
