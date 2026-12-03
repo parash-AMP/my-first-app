@@ -364,7 +364,7 @@ async function eraseAllData(){
   await AMPBackup.clearRecovery();
   for(const key of [AMP_KEY,PROPERTY_KEY,TAX_KEY,TAX_RECOVERY_KEY,AMPProfile.storageKey,AMPAchievements.storageKey,AMPBackup.recoveryKey,AMPEnrichment.recoveryKey])localStorage.removeItem(key);
   app=freshApp();property={properties:[],transactions:[]};tax={version:1,years:{}};profile=AMPProfile.defaults();profileError='';achievements=AMPAchievements.defaults();achievementsError='';loadErrors=[];
-  ui.taxOpen=false;ui.taxDirty=false;ui.page='home';ui.goalId=null;ui.caseId=null;ui.propertyId=null;closeModal();render();toast('AMP data erased from this device.');
+  ui.taxOpen=false;ui.taxDirty=false;ui.page='home';ui.goalId=null;ui.caseId=null;ui.propertyId=null;ui.financeStatement=null;closeModal();render();toast('AMP data erased from this device.');
  }catch(e){toast('Erasure could not finish: '+e.message)}finally{ui.restoreBusy=false}
 }
 async function deleteCaseDocs(caseId){for(const d of(await docsAll()).filter(x=>x.caseId===caseId))await docDelete(d.id)}
@@ -452,7 +452,7 @@ async function importAll(file){
   if(!confirm('Replace ALL current AMP records, documents and tax settings with this backup? Older v1 backups do not include tax settings. Backups without a profile/photo section keep your current profile and photos. Backups without planner tasks or Finance details keep those current records. A recovery copy of your current data will be kept.'))return;
   const restored=await AMPBackup.restore(raw,{storageKeys:{app:AMP_KEY,property:PROPERTY_KEY,tax:TAX_KEY,personalization:AMPProfile.storageKey,achievements:AMPAchievements.storageKey}});
   loadProfile();app=restored.app;property=restored.property;tax=restored.tax;loadErrors=[];loadAchievements();reconcileAchievements();
-  closeModal();ui.page='home';ui.caseId=null;ui.goalId=null;ui.propertyId=null;ui.taxOpen=false;ui.taxDirty=false;render();toast('Backup restored. Previous data is available as a recovery copy.');scheduleCalendar();
+  closeModal();ui.page='home';ui.caseId=null;ui.goalId=null;ui.propertyId=null;ui.financeStatement=null;ui.taxOpen=false;ui.taxDirty=false;render();toast('Backup restored. Previous data is available as a recovery copy.');scheduleCalendar();
  }catch(e){toast('Restore stopped: '+e.message)}finally{ui.restoreBusy=false}
 }
 async function importMissing(file){
@@ -495,7 +495,7 @@ function openFinance(propertyId='') {
  ui.financeReturnProperty=ui.propertyId;
  ui.propertyId=null;
  ui.financeOpen=true;
- ui.financeView='property';
+ ui.financeView=propertyId?'property':'personal';
  ui.financeProperty=propertyId;
  ui.financeYear=AMPTax.years.includes(AMPFinance.taxYear(today()))?AMPFinance.taxYear(today()):AMPTax.years.at(-1);
  ui.financeMonth=null;
@@ -542,15 +542,27 @@ async function importFinanceStatement(pdfPages,csv) {
   if(draft.length>1000)throw Error('Choose a statement with up to 1,000 transactions.');
  }else draft=AMPFinance.statement(csv,{account,order:'auto'});
  const result=AMPFinance.autoStatement(property,financeData(),draft,uid);
+ const categories=new Map(result.finance.rows.map(row=>[AMPFinance.rowKey(row),row.category]));
+ const reportRows=draft.filter(row=>!row.reason&&AMPFinance.validDate(row.date)&&Number.isSafeInteger(row.amount)&&row.amount)
+  .map(row=>{
+   const {account,date,description,amount,occurrence}=row;
+   const category=categories.get(AMPFinance.rowKey(row))||AMPFinance.pdfSuggestion(property,result.finance,row).category;
+   return {account,date,description,amount,occurrence,category};
+  });
  if(result.added||result.claimsAdded){
   persistFinance(({property})=>({...property,finance:result.finance,transactions:result.transactions}));
-  if(result.added){ui.financeEnd=null;ui.financeMonth=null;}
+ }
+ if(reportRows.length){
+  ui.financeStatement={rows:reportRows,unreadable:draft.length-reportRows.length};
+  ui.financeView='personal';
+  ui.financeEnd=null;
+  ui.financeMonth=null;
  }
  const count=(number,word)=>number+' '+word+(number===1?'':'s');
  const saved=count(result.added,'transaction')+' imported';
  const skipped=result.skipped?count(result.skipped,'duplicate')+' skipped':'';
  const unresolved=result.unresolved?count(result.unresolved,'uncertain row')+' left out':'';
- const unassigned=result.unassigned?count(result.unassigned,'property-related transaction')+' in Everyday spending':'';
+ const unassigned=result.unassigned?count(result.unassigned,'property-related transaction')+' in Banking insights only':'';
  return [saved,skipped,unresolved,unassigned].filter(Boolean).join(' · ')+'.';
 }
 function importFinancePayslip(pdfPages,csv) {
@@ -712,7 +724,7 @@ $('#modal').addEventListener('close',()=>{ui.modal=null});
 $('#achievementDialog').addEventListener('click',e=>{if(e.target.closest('[data-action="closeAchievement"]')||e.target.id==='achievementDialog')$('#achievementDialog').close()});
 $('#photoFile').addEventListener('change',async e=>{const target=ui.photoTarget;ui.photoTarget=null;await importPhoto(e.target.files?.[0],target);e.target.value=''});
 $('#importFile').addEventListener('change',async e=>{const mode=ui.importMode;ui.importMode=null;if(mode==='missing')await importMissing(e.target.files?.[0]);else await importAll(e.target.files?.[0]);e.target.value=''});
-window.addEventListener('storage',e=>{if(e.key===TAX_KEY){try{tax=JSON.parse(e.newValue)||{version:1,years:{}};if(!ui.taxDirty)render()}catch(err){}}else if(e.key===AMPAchievements.storageKey){loadAchievements();if(!ui.taxDirty)render()}else if(e.key===AMPProfile.storageKey){loadProfile();if(!ui.taxDirty)render()}else if(e.key===PROPERTY_KEY||e.key===AMP_KEY){load();if(e.key===AMP_KEY)reconcileAchievements();if(!ui.taxDirty)render()}});
+window.addEventListener('storage',e=>{if(e.key===TAX_KEY){try{tax=JSON.parse(e.newValue)||{version:1,years:{}};if(!ui.taxDirty)render()}catch(err){}}else if(e.key===AMPAchievements.storageKey){loadAchievements();if(!ui.taxDirty)render()}else if(e.key===AMPProfile.storageKey){loadProfile();if(!ui.taxDirty)render()}else if(e.key===PROPERTY_KEY||e.key===AMP_KEY){load();if(e.key===PROPERTY_KEY)ui.financeStatement=null;if(e.key===AMP_KEY)reconcileAchievements();if(!ui.taxDirty)render()}});
 document.addEventListener('input',e=>{if(e.target.closest('#taxForm')){ui.taxDirty=true;const el=$('#taxUnsaved');if(el)el.textContent=' Unsaved changes — save to update the estimate.'}});
 window.addEventListener('beforeunload',e=>{if(ui.taxDirty){e.preventDefault();e.returnValue=''}});
 window.addEventListener('hashchange',()=>{const name=location.hash.slice(1);if(pageNames[name]&&name!==ui.page)go(name)});

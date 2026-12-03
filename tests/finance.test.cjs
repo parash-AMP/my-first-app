@@ -228,3 +228,93 @@ test('auto date order retains UK default and switches only when a whole CSV supp
  assert.throws(()=>F.statement(file+'02/22/2026,Grocer,-10\n22/02/2026,Grocer,-10',options),/conflicting UK and US/);
  assert.throws(()=>F.statement(file+'33/22/2026,Grocer,-10',options),/Statement row 2/);
 });
+
+const bankAccountA='Bank statement · aabbccdd';
+const bankAccountB='Bank statement · 11223344';
+const bankRow=(date,description,amount,category='Other',account=bankAccountA,extra={})=>({
+ date,description,amount,category,account,occurrence:1,scope:'personal',transactionId:null,...extra
+});
+
+test('bank insights include linked statement rows once and exclude manual property entries',()=>{
+ const portfolio=property();
+ const rent=bankRow('2026-11-05','High Street rent',120000,'Rent received',bankAccountA,{scope:'property',transactionId:'manual'});
+ const rows=[rent,bankRow('2026-11-10','Payroll',205000,'Employment income'),
+  bankRow('2026-11-12','Example Grocer',-2000,'Groceries')];
+ const finance={...F.empty(),rows};
+ assert.deepEqual(F.ledger(portfolio,finance,'banking'),rows);
+ const result=F.bankInsights(finance,'2026-11',1);
+ assert.deepEqual(result.totals,{income:325000,outgoings:2000,net:323000,spending:2000,transferIn:0,transferOut:0,count:3});
+ assert.deepEqual(result.categories,[{category:'Groceries',amount:2000,count:1}]);
+ assert.deepEqual(result.payees,[{description:'Example Grocer',amount:2000,count:1}]);
+ assert.deepEqual(result.coverage,{start:'2026-11-05',end:'2026-11-12',accounts:1});
+ assert.equal(result.comparison,null);
+ assert.equal(Object.hasOwn(rows[0],'transfer'),false);
+});
+
+test('only explicitly described and uniquely matched transfers across identified accounts leave spending',()=>{
+ const rows=[
+  bankRow('2026-11-03','Transfer to my savings account',-50000,'Other',bankAccountA),
+  bankRow('2026-11-03','Transfer from my current account',50000,'Other',bankAccountB),
+  bankRow('2026-11-07','Transfer to my savings account',-6000,'Other',bankAccountA),
+  bankRow('2026-11-08','Transfer from my current account',6000,'Other',bankAccountB),
+  bankRow('2026-11-10','Generic transfer',-4000,'Other',bankAccountA),
+  bankRow('2026-11-10','Generic transfer',4000,'Other',bankAccountB),
+  bankRow('2026-11-12','Internal transfer',-2000,'Other',bankAccountA),
+  bankRow('2026-11-12','Internal transfer',2000,'Other',bankAccountA),
+  bankRow('2026-11-13','Internal transfer',-3000,'Other',bankAccountA),
+  bankRow('2026-11-13','Internal transfer',3000,'Other',bankAccountB),
+  bankRow('2026-11-13','Internal transfer',3000,'Other',bankAccountB,{occurrence:2})
+ ];
+ const result=F.bankInsights({...F.empty(),rows},'2026-11');
+ assert.equal(result.totals.income,68000);
+ assert.equal(result.totals.outgoings,65000);
+ assert.equal(result.totals.transferIn,50000);
+ assert.equal(result.totals.transferOut,50000);
+ assert.equal(result.totals.spending,15000);
+ assert.equal(result.totals.net,3000);
+ assert.equal(result.rows.filter(row=>row.transfer).length,2);
+ assert.equal(result.categories[0].amount,15000);
+});
+
+test('repeated merchant spending is distinct from recurring bills and uses history only when available',()=>{
+ const rows=[
+  bankRow('2026-09-05','Home Utility',-3200,'Utilities'),
+  bankRow('2026-10-05','Home Utility',-3500,'Utilities'),
+  // A linked property outflow also contributes to recurring bank activity.
+  bankRow('2026-11-05','Home Utility',-3400,'Utilities',bankAccountA,{scope:'property',transactionId:'existing-expense'}),
+  bankRow('2026-11-12','Example Shop 1002',-1000,'Shopping'),
+  bankRow('2026-11-19','Example Shop 4004',-900,'Shopping')
+ ];
+ const finance={...F.empty(),rows};
+ const latest=F.bankInsights(finance,'2026-11');
+ assert.deepEqual(latest.repeats.map(row=>[row.description,row.count,row.recurringStatus]),[['Example Shop',2,null]]);
+ assert.deepEqual(latest.recurring.map(row=>[row.description,row.status]),[['Home Utility','possible']]);
+ assert.deepEqual(latest.comparison,{month:'2026-11',previousMonth:'2026-10',spending:5300,previousSpending:3500,change:1800});
+ const confirmed=F.bankInsights({...finance,repeatReviews:[{group:latest.recurring[0].group,status:'confirmed'}]},'2026-11',3);
+ assert.equal(confirmed.recurring[0].status,'confirmed');
+ assert.equal(confirmed.repeats.find(row=>row.description==='Home Utility').recurringStatus,'confirmed');
+ const dismissed=F.bankInsights({...finance,repeatReviews:[{group:latest.recurring[0].group,status:'dismissed'}]},'2026-11',3);
+ assert.equal(dismissed.recurring[0].status,'dismissed');
+ assert.equal(dismissed.repeats.find(row=>row.description==='Home Utility').recurringStatus,null);
+ assert.equal(F.bankInsights({...finance,rows:[...rows,bankRow('2026-11-21','Only one month’s account',-999,'Other',bankAccountB)]},'2026-11').comparison,null);
+});
+
+test('standalone statement insights return only supplied readable transactions and observed months',()=>{
+ const rows=[bankRow('2026-09-15','Example Grocer',-1000,'Groceries'),
+  bankRow('2026-11-09','Example Grocer',-600,'Groceries'),
+  bankRow('2026-11-10','Example wages',200000,'Employment income'),
+  bankRow('2026-11-11','Uncertain row',-9000,'Other',bankAccountA,{reason:'Unreadable'}),
+  bankRow('', 'Missing date',-500)];
+ const result=F.statementInsights(rows);
+ assert.deepEqual(result.months.map(month=>month.month),['2026-09','2026-11']);
+ assert.deepEqual(result.coverage,{start:'2026-09-15',end:'2026-11-10',accounts:1});
+ assert.equal(result.totals.count,3);
+ assert.equal(result.totals.income,200000);
+ assert.equal(result.totals.spending,1600);
+ assert.deepEqual(result.repeats.map(({count,amount,recurringStatus})=>[count,amount,recurringStatus]),[[2,1600,null]]);
+ assert.deepEqual(result.recurring,[]);
+ assert.equal(result.comparison,null);
+ const empty=F.statementInsights([]);
+ assert.deepEqual(empty.coverage,{start:null,end:null,accounts:0});
+ assert.equal(empty.totals.count,0);
+});

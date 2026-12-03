@@ -403,6 +403,7 @@
   }
 
   function ledger(property,finance,scope,propertyId) {
+    if (scope==='banking') return finance.rows.slice();
     if (scope==='personal') return finance.rows.filter(row=>row.scope==='personal');
     const imported=new Map(finance.rows.filter(row=>row.scope==='property').map(row=>[String(row.transactionId),row]));
     return property.transactions.filter(row=>!propertyId||String(row.propertyId)===String(propertyId)).map(row=>({
@@ -425,16 +426,23 @@
     return [...months.values()];
   }
 
-  function recurring(rows,end) {
+  const merchantLabel=description=>description.replace(/\b\d{4,}\b/g,'').replace(/\s+/g,' ').trim();
+  const merchantFor=description=>normal(merchantLabel(description));
+
+  function recurringGroups(rows,end,banking) {
     const months=new Set(monthRange(end,6)), groups=new Map();
     for (const row of rows) {
-      if (row.scope!=='personal'||row.amount>=0||!months.has(row.date.slice(0,7))) continue;
-      const merchant=normal(row.description).replace(/\b\d{4,}\b/g,'').replace(/\s+/g,' ').trim();
+      if ((!banking&&row.scope!=='personal')||row.amount>=0||!months.has(row.date.slice(0,7))) continue;
+      const merchant=merchantFor(row.description);
       if (!merchant) continue;
       const group=key(normal(row.account),merchant);
       if (!groups.has(group)) groups.set(group,[]);
       groups.get(group).push(row);
     }
+    return groups;
+  }
+
+  function recurringPatterns(groups) {
     const found=[];
     for (const [group,candidates] of groups) {
       const ordered=candidates.slice().sort((a,b)=>b.date.localeCompare(a.date));
@@ -450,6 +458,127 @@
       if (matching.length>=3) found.push({group,description:latest.description,amount:-latest.amount,dates:matching.map(r=>r.date)});
     }
     return found.sort((a,b)=>b.amount-a.amount);
+  }
+
+  function recurring(rows,end,{banking=false}={}) {
+    return recurringPatterns(recurringGroups(rows,end,banking));
+  }
+
+  function cleanBankRows(rows) {
+    return rows.filter(row=>row&&!row.reason&&text(row.account,60)&&text(row.description,180)&&validDate(row.date)&&pence(row.amount)&&row.amount!==0);
+  }
+
+  function matchedTransfers(rows) {
+    const groups=new Map();
+    const transferLabel=/^(?:internal transfer\b|own[- ]account transfer\b|transfer between (?:my |our |your |own )?accounts\b|transfer (?:to|from) (?:my|our|your|own) (?:[a-z]+ )?account\b)/i;
+    for (const row of rows) {
+      if(!statementAccount(row.account)||!transferLabel.test(normal(row.description)))continue;
+      const group=key(row.date,Math.abs(row.amount));
+      if(!groups.has(group))groups.set(group,[]);
+      groups.get(group).push(row);
+    }
+    const matched=new Set();
+    for (const pair of groups.values()) {
+      if(pair.length!==2||pair[0].amount!==-pair[1].amount||normal(pair[0].account)===normal(pair[1].account))continue;
+      pair.forEach(row=>matched.add(row));
+    }
+    return matched;
+  }
+
+  const emptyBankTotals=()=>({income:0,outgoings:0,net:0,spending:0,transferIn:0,transferOut:0,count:0});
+
+  function addBankAmount(totals,row,transfer) {
+    totals.count++;
+    totals.net+=row.amount;
+    if (row.amount>0){
+      totals.income+=row.amount;
+      if(transfer)totals.transferIn+=row.amount;
+    }else{
+      totals.outgoings-=row.amount;
+      if(transfer)totals.transferOut-=row.amount;
+      else totals.spending-=row.amount;
+    }
+  }
+
+  function analyseBankRows(allRows,period,end,reviews) {
+    const matched=matchedTransfers(allRows);
+    const months=new Map(period.map(month=>[month,{month,...emptyBankTotals()}]));
+    const totals=emptyBankTotals(), byCategory=new Map(), byPayee=new Map(), rows=[];
+    for(const row of allRows){
+      const month=months.get(row.date.slice(0,7));
+      if(!month)continue;
+      const transfer=matched.has(row);
+      addBankAmount(month,row,transfer);
+      addBankAmount(totals,row,transfer);
+      rows.push({...row,transfer});
+      if(transfer||row.amount>0)continue;
+      const category=categories.includes(row.category)?row.category:'Other';
+      if(!byCategory.has(category))byCategory.set(category,{category,amount:0,count:0});
+      const categoryTotals=byCategory.get(category);
+      categoryTotals.amount-=row.amount;
+      categoryTotals.count++;
+      const merchant=merchantFor(row.description)||normal(row.description);
+      if(!byPayee.has(merchant))byPayee.set(merchant,{description:merchantLabel(row.description)||row.description,amount:0,count:0,dates:[]});
+      const payee=byPayee.get(merchant);
+      payee.amount-=row.amount;
+      payee.count++;
+      payee.dates.push(row.date);
+    }
+
+    const groups=end?recurringGroups(allRows.filter(row=>!matched.has(row)),end,true):new Map();
+    const patterns=new Map(recurringPatterns(groups).map(pattern=>[pattern.group,pattern]));
+    const reviewStatus=new Map(reviews.map(review=>[review.group,review.status]));
+    const recurringRows=[];
+    for(const [group,candidates] of groups){
+      const status=reviewStatus.get(group)||'possible';
+      let pattern=patterns.get(group);
+      if(!pattern&&status==='confirmed'){
+        const ordered=[...candidates].sort((a,b)=>b.date.localeCompare(a.date));
+        pattern={group,description:ordered[0].description,amount:-ordered[0].amount,dates:ordered.map(row=>row.date)};
+      }
+      if(pattern)recurringRows.push({...pattern,status});
+    }
+
+    const repeatStatus=new Map();
+    for(const bill of recurringRows){
+      if(bill.status==='dismissed')continue;
+      const merchant=merchantFor(bill.description);
+      if(repeatStatus.get(merchant)!=='confirmed')repeatStatus.set(merchant,bill.status);
+    }
+    const bySpend=(a,b)=>b.amount-a.amount;
+    const payees=[...byPayee.values()].sort(bySpend);
+    rows.sort((a,b)=>b.date.localeCompare(a.date));
+    return {rows,months:[...months.values()],totals,categories:[...byCategory.values()].sort(bySpend),
+      payees:payees.map(({description,amount,count})=>({description,amount,count})),
+      repeats:payees.filter(row=>row.count>1).map(row=>({...row,dates:row.dates.sort(),recurringStatus:repeatStatus.get(merchantFor(row.description))??null})),
+      recurring:recurringRows.sort(bySpend),
+      coverage:{start:rows.at(-1)?.date??null,end:rows[0]?.date??null,accounts:new Set(rows.map(row=>normal(row.account))).size}};
+  }
+
+  function bankInsights(finance,end,count=1) {
+    if(!validDate(end+'-01')||!Number.isSafeInteger(count)||count<1||count>120)fail('Choose a valid banking period');
+    const rows=cleanBankRows(finance.rows);
+    const result=analyseBankRows(rows,monthRange(end,count),end,finance.repeatReviews);
+    const [previousMonth,month]=monthRange(end,2);
+    const previousRows=rows.filter(row=>row.date.startsWith(previousMonth));
+    const currentRows=rows.filter(row=>row.date.startsWith(month));
+    const accounts=entries=>new Set(entries.map(row=>normal(row.account)));
+    const previousAccounts=accounts(previousRows), currentAccounts=accounts(currentRows);
+    let comparison=null;
+    // Avoid comparing a month with no statement rows, or different accounts.
+    if(previousAccounts.size&&previousAccounts.size===currentAccounts.size&&[...previousAccounts].every(account=>currentAccounts.has(account))){
+      const matched=matchedTransfers([...previousRows,...currentRows]);
+      const spendingFor=entries=>entries.reduce((sum,row)=>sum+(row.amount<0&&!matched.has(row)?-row.amount:0),0);
+      const previousSpending=spendingFor(previousRows), spending=spendingFor(currentRows);
+      comparison={month,previousMonth,spending,previousSpending,change:spending-previousSpending};
+    }
+    return {...result,comparison};
+  }
+
+  function statementInsights(rows) {
+    const usable=cleanBankRows(rows);
+    const period=[...new Set(usable.map(row=>row.date.slice(0,7)))].sort();
+    return {...analyseBankRows(usable,period,period.at(-1),[]),comparison:null};
   }
 
   function documentFields(input,kind) {
@@ -498,5 +627,5 @@
     return [...latest.values()];
   }
 
-  return {empty,validate,categories,parseMoney,validDate,taxYear,rowKey,statement,pdfSuggestion,statementPlacement,matchingTransactions,reviewPdfRows,applyStatement,autoStatement,ledger,timeline,recurring,documentFields,upsertDocument,payroll};
+  return {empty,validate,categories,parseMoney,validDate,taxYear,rowKey,statement,pdfSuggestion,statementPlacement,matchingTransactions,reviewPdfRows,applyStatement,autoStatement,ledger,timeline,recurring,bankInsights,statementInsights,documentFields,upsertDocument,payroll};
 });
