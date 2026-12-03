@@ -1,5 +1,5 @@
-const CACHE='amp-shell-planner-v1';
-const ASSETS=['./','./index.html','./styles.css?v=20261203-planner1','./app.js?v=20261203-planner1','./tax-engine.js?v=20261203-planner1','./tax-ui.js?v=20261203-planner1','./backup.js?v=20261203-planner1','./enrichment.js?v=20261203-planner1','./personalization.js?v=20261203-planner1','./achievements.js?v=20261203-planner1','./manifest.json','./icon.svg','./icon-192.png','./icon-512.png'];
+const CACHE='amp-shell-planner-v2';
+const ASSETS=['./','./index.html','./styles.css?v=20261203-planner2','./app.js?v=20261203-planner2','./tax-engine.js?v=20261203-planner2','./tax-ui.js?v=20261203-planner2','./backup.js?v=20261203-planner2','./enrichment.js?v=20261203-planner2','./personalization.js?v=20261203-planner2','./achievements.js?v=20261203-planner2','./manifest.json','./icon.svg','./icon-192.png','./icon-512.png'];
 self.addEventListener('install',e=>{e.waitUntil(caches.open(CACHE).then(c=>c.addAll(ASSETS)).then(()=>self.skipWaiting()))});
 self.addEventListener('activate',e=>{e.waitUntil(caches.keys().then(keys=>Promise.all(keys.filter(k=>k!==CACHE).map(k=>caches.delete(k)))).then(()=>self.clients.claim()))});
 self.addEventListener('fetch',e=>{if(e.request.method!=='GET'||new URL(e.request.url).origin!==location.origin)return;e.respondWith(fetch(e.request).then(r=>{if(r.ok){let clone=r.clone();caches.open(CACHE).then(c=>c.put(e.request,clone))}return r}).catch(()=>caches.match(e.request)))});
