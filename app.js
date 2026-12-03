@@ -221,8 +221,8 @@ const field=(label,name,type='text',val='',opts='')=>`<label class="form-field">
 const area=(label,name,val='')=>`<label class="form-field wide">${E(label)}<textarea name="${name}" maxlength="1200">${E(val||'')}</textarea></label>`;
 const choose=(label,name,items,val='')=>`<label class="form-field">${E(label)}<select name="${name}">${items.map(it=>{let [value,text]=Array.isArray(it)?it:[it,it];return `<option value="${E(value)}" ${String(value)===String(val)?'selected':''}>${E(text)}</option>`}).join('')}</select></label>`;
 function modalForm(kind,payload={}){let title='',body='',submit='Save',form=true;const g=app.goals.find(g=>g.id===payload.id),c=app.cases.find(c=>c.id===payload.id),p=property.properties.find(p=>p.id===payload.id);const step=g?.steps.find(s=>s.id===payload.step);switch(kind){
-case 'financeImport':title='Import bank statement';submit='Review transactions';body=`<p class="brief-note">Choose a GBP CSV from your bank. Use the same account label when importing each month so AMP can check for duplicates. Your file is read on this device.</p><div class="form-grid">${field('Account label','account','text','','required maxlength="60"')}${choose('Date format','dateOrder',[['dmy','Day / month / year (UK)'],['mdy','Month / day / year']], 'dmy')}<label class="form-field wide">Bank CSV<input type="file" name="statementFile" accept=".csv,text/csv" required></label></div>`;break;
-case 'financeReview':title='Review statement transactions';submit='Save reviewed transactions';body=AMPFinanceUI.importReview(property,financeData(),payload.draft);break;
+case 'financeImport':title='Import bank statement';submit='Review transactions';body=`<p class="brief-note">Choose a digital GBP bank statement (PDF or CSV). Use the same account label each month so AMP can check for duplicates. PDF values and destinations must be verified before saving. The file stays in this browser.</p><div class="form-grid">${field('Account label','account','text','','required maxlength="60"')}${choose('Date format','dateOrder',[['dmy','Day / month / year (UK)'],['mdy','Month / day / year']], 'dmy')}<label class="form-field wide">Bank statement PDF or CSV<input type="file" name="statementFile" accept=".pdf,application/pdf,.csv,text/csv" required></label></div>`;break;
+case 'financeReview':title='Review statement transactions';submit='Save reviewed transactions';body=AMPFinanceUI.importReview(property,financeData(),payload.draft,payload.pdfWarnings);break;
 case 'financePayslip':{const r=financeData().payslips.find(r=>r.employer===payload.id&&r.date===payload.date);title=r?'Edit payslip figures':'Record payslip figures';body=AMPFinanceUI.documentForm('payslip',AMPFinanceUI.displayDocument(r));break;}
 case 'financeMortgage':{if(!p&&!property.properties.some(r=>String(r.id)===String(payload.id)))return;
  const r=financeData().mortgages.find(r=>String(r.propertyId)===String(payload.id)&&r.date===payload.date);title=r?'Edit mortgage statement':'Record mortgage statement';body=AMPFinanceUI.documentForm('mortgage',AMPFinanceUI.displayDocument(r));break;}
@@ -512,19 +512,45 @@ function financePage() {
  catch(error){return `<button class="text-btn" data-action="backFinance">← Property overview</button><p class="private-caution">Finance could not be opened. ${E(error.message)}</p>`}
 }
 async function prepareFinanceStatement(form,data) {
- const file=form.elements.statementFile.files[0];
- if(!file||file.size>2*1024*1024)throw Error('Choose a bank CSV under 2 MB');
- const modal=ui.modal;
- const csv=await file.text();
- if(ui.restoreBusy||ui.modal!==modal)return;
- const draft=AMPFinance.statement(csv,{account:data.account.trim(),order:data.dateOrder});
- modalForm('financeReview',{draft});
+ const file=form.elements.statementFile.files[0], modal=ui.modal;
+ if(!file)throw Error('Choose a bank statement PDF or CSV');
+ if(modal.reading)return;
+ const input={account:data.account.trim(),order:data.dateOrder};
+ if(!input.account||input.account.length>60)throw Error('Enter a short account label');
+ modal.reading=true;
+ const submit=form.querySelector('button[type="submit"]');
+ submit.disabled=true;
+ try {
+  if(AMPFinancePdfReader.isPdf(file)){
+   toast('Reading the PDF on this device…');
+   const pages=await AMPFinancePdfReader.read(file);
+   if(ui.restoreBusy||ui.modal!==modal)return;
+   const {rows,warnings,unresolved}=AMPFinancePdfBank.statement(pages,input);
+   const draft=[...rows,...unresolved.map(row=>({account:input.account,description:'',date:'',...row,amount:null}))]
+    .sort((a,b)=>a.source.page-b.source.page||(a.source.line??0)-(b.source.line??0));
+   if(!draft.length)throw Error('No reviewable transactions were found. Try your bank’s CSV export.');
+   if(draft.length>1000)throw Error('Import a statement with up to 1,000 transaction rows.');
+   modalForm('financeReview',{draft,pdfWarnings:warnings});
+  }else{
+   if(file.size>2*1024*1024)throw Error('Choose a bank CSV under 2 MB');
+   const csv=await file.text();
+   if(ui.restoreBusy||ui.modal!==modal)return;
+   const draft=AMPFinance.statement(csv,input);
+   modalForm('financeReview',{draft});
+  }
+ }finally{
+  modal.reading=false;
+  if(ui.modal===modal)submit.disabled=false;
+ }
 }
 async function submitFinanceForm(form,data,modal) {
  try {
+  if(modal.reading)return toast('Wait for the document to finish loading');
   if(modal.kind==='financeImport'){await prepareFinanceStatement(form,data);return;}
   if(modal.kind==='financeReview'){
-   const entries=modal.draft.map((row,i)=>({row,destination:data['destination_'+i]||'skip',category:data['category_'+i]||row.category}));
+   const entries=modal.pdfWarnings
+    ?AMPFinance.reviewPdfRows(modal.draft,data)
+    :modal.draft.map((row,i)=>({row,destination:data['destination_'+i]||'skip',category:data['category_'+i]||row.category}));
    const result=AMPFinance.applyStatement(property,financeData(),entries,uid);
    if(!result.added){closeModal();toast('No new transactions were saved.');return;}
    ui.financeEnd=null;ui.financeMonth=null;
@@ -540,6 +566,7 @@ async function submitFinanceForm(form,data,modal) {
    return;
   }
   const kind=modal.kind==='financePayslip'?'payslip':'mortgage';
+  if(modal.pdfReview&&data.pdfChecked!=='on')throw Error('Confirm the figures against the payslip PDF before saving');
   const target=kind==='mortgage'?property.properties.find(p=>String(p.id)===String(modal.id)):null;
   if(kind==='mortgage'&&!target)throw Error('This property is unavailable');
   financeUpdate(({property,finance})=>({...property,finance:AMPFinance.upsertDocument(finance,kind,data,target?.id)}),kind==='payslip'?'Payslip figures saved':'Mortgage statement figures saved');
@@ -570,18 +597,50 @@ function financeTemplate(kind) {
 async function readFinanceDocument(input) {
  const file=input.files[0], modal=ui.modal;
  if(!file||!modal)return;
+ const sequence=(modal.readSequence||0)+1;
+ modal.readSequence=sequence;
+ modal.reading=true;
+ const form=$('#modalForm'), submit=form.querySelector('button[type="submit"]');
+ submit.disabled=true;
+ const isCurrent=()=>ui.modal===modal&&modal.readSequence===sequence;
+ const evidenceRegion=form.querySelector('[data-finance-pdf-review]');
+ const clearPayslip=()=>{
+  for(const name of ['employer','date','taxableYtd','payeYtd','pension','taxCode','annualPay','annualPaye'])form.elements[name].value='';
+ };
  try {
-  if(file.size>2*1024*1024)throw Error('Choose a CSV under 2 MB');
-  const values=AMPFinance.documentFields(await file.text(),input.dataset.financeDocument);
-  if(ui.modal!==modal||ui.restoreBusy)return;
-  const form=$('#modalForm');
-  for(const [name,value] of Object.entries(values)){
-   if(form.elements[name].type==='number'&&value!==''){
-    form.elements[name].value=String(name==='rate'?Number(value.replace(/%$/,'')):AMPFinance.parseMoney(value)/100);
-   }else form.elements[name].value=value;
+  const pdf=AMPFinancePdfReader.isPdf(file);
+  let extracted,values;
+  if(pdf){
+   if(input.dataset.financeDocument!=='payslip')throw Error('Use a CSV template for mortgage statements, or enter the figures below.');
+   toast('Reading the payslip PDF on this device…');
+   const pages=await AMPFinancePdfReader.read(file);
+   extracted=AMPPayslipPDF.parse(pages.flatMap(({page,lines})=>lines.map(line=>({...line,page}))));
+   values=extracted.values;
+  }else{
+   if(file.size>2*1024*1024)throw Error('Choose a CSV under 2 MB');
+   values=AMPFinance.documentFields(await file.text(),input.dataset.financeDocument);
   }
+  if(!isCurrent()||ui.restoreBusy)return;
+  if(evidenceRegion)clearPayslip();
+  for(const [name,value] of Object.entries(values)){
+   const field=form.elements[name];
+   field.value=field.type==='number'&&value!==''
+    ?String(name==='rate'?Number(value.replace(/%$/,'')):AMPFinance.parseMoney(value)/100):value;
+  }
+  modal.pdfReview=pdf;
+  if(evidenceRegion)evidenceRegion.innerHTML=pdf?AMPFinanceUI.payslipEvidence(extracted):'';
   toast('Review the figures before saving');
- }catch(error){toast(error.message)}
+ }catch(error){
+  if(!isCurrent()||ui.restoreBusy)return;
+  if(evidenceRegion&&AMPFinancePdfReader.isPdf(file)){
+   clearPayslip();
+   modal.pdfReview=true;
+   evidenceRegion.innerHTML=AMPFinanceUI.payslipEvidence({values:{},evidence:{},warnings:[error.message+' Enter the figures from the original before saving.']});
+  }
+  toast(error.message);
+ }finally{
+  if(isCurrent()){modal.reading=false;submit.disabled=false;}
+ }
 }
 function financeAccountant() {
  const year=ui.financeYear,finance=financeData(),rows=AMPTaxUI.records(property,year),settings=tax.years[year]||{};

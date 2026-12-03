@@ -5,7 +5,7 @@
 })(globalThis, function () {
   'use strict';
 
-  const categories = ['Groceries','Eating out','Transport','Shopping','Bills & subscriptions','Mortgage payment','Rent received','Maintenance','Insurance','Council tax','Service charges','Utilities','Other'];
+  const categories = ['Groceries','Eating out','Transport','Shopping','Bills & subscriptions','Mortgage payment','Rent received','Employment income','Maintenance','Insurance','Council tax','Service charges','Utilities','Other'];
   const empty = () => ({version:1, rows:[], payslips:[], mortgages:[], repeatReviews:[], reserves:[]});
   const fail = message => { throw new Error(message); };
   const text = (value, max) => typeof value === 'string' && value.trim() && value.length <= max;
@@ -110,8 +110,12 @@
   }
 
   function suggestion(description, amount) {
-    if (amount>0) return /\brent\b/.test(normal(description)) ? 'Rent received' : 'Other';
     const name=normal(description);
+    if (amount>0) {
+      if (/\b(salary|payroll|wages)\b/.test(name)) return 'Employment income';
+      if (/\brent\b/.test(name)) return 'Rent received';
+      return 'Other';
+    }
     if (/mortgage/.test(name)) return 'Mortgage payment';
     if (/tesco|sainsbury|aldi|lidl|waitrose|asda|morrisons|grocery|grocer/.test(name)) return 'Groceries';
     if (/restaurant|cafe|coffee|deliveroo|just eat/.test(name)) return 'Eating out';
@@ -121,6 +125,34 @@
     if (/council tax/.test(name)) return 'Council tax';
     if (/water|electricity|energy|utilities/.test(name)) return 'Utilities';
     return 'Other';
+  }
+
+  function pdfSuggestion(property,finance,row) {
+    if(!Number.isSafeInteger(row.amount)||!row.amount||!text(row.description,180))return {category:'Other',propertyName:''};
+    const description=normal(row.description);
+    let category=suggestion(description,row.amount);
+    const history=finance.rows.filter(r=>normal(r.account)===normal(row.account)&&normal(r.description)===description&&Math.sign(r.amount)===Math.sign(row.amount));
+    const priorCategories=new Set(history.map(r=>r.category));
+    if(category==='Other'&&priorCategories.size===1)category=[...priorCategories][0];
+    if(row.amount>0&&category==='Other'&&finance.payslips.some(r=>normal(r.employer).length>=4&&normal(r.employer)===description)){
+      category='Employment income';
+    }
+    if(row.amount>0)return {category,propertyName:''};
+    const lenderMatches=property.properties.filter(p=>{
+      const statement=finance.mortgages.filter(r=>String(r.propertyId)===String(p.id)).sort((a,b)=>b.date.localeCompare(a.date))[0];
+      const expected=statement?.payment??Math.round(Number(p.payment)*100);
+      const lender=normal(String(statement?.lender||p.lender||''));
+      return expected===Math.abs(row.amount)&&lender.length>=4&&description.includes(lender);
+    });
+    if(category==='Other'&&lenderMatches.length)category='Mortgage payment';
+    const propertyIds=new Set(history.filter(r=>r.scope==='property')
+      .map(r=>property.transactions.find(t=>t.id===r.transactionId&&t.category===category)?.propertyId)
+      .filter(id=>id!==undefined).map(String));
+    const known=propertyIds.size===1&&history.every(r=>r.scope==='property'&&r.category===category)
+      ?property.properties.find(p=>propertyIds.has(String(p.id))):null;
+    const lenderMatch=lenderMatches.length===1?lenderMatches[0]:null;
+    const target=known&&lenderMatch&&known!==lenderMatch?null:known||lenderMatch;
+    return {category,propertyName:category==='Mortgage payment'?target?.name||'':''};
   }
 
   function statement(input,{account,order}) {
@@ -162,15 +194,44 @@
       && Math.round(Number(t.amount)*100)===Math.abs(row.amount));
   }
 
+  function reviewPdfRows(draft,data) {
+    if (data.pdfChecked!=='on') fail('Confirm the reviewed rows against the original PDF before saving');
+    const occurrences=new Map();
+    return draft.map((source,index)=>{
+      const destination=data['destination_'+index];
+      if (!destination) fail('Choose where every PDF row goes, or skip it');
+      const description=String(data['description_'+index]??'').trim();
+      const date=data['date_'+index], direction=data['direction_'+index];
+      let amount;
+      try {
+        const absolute=parseMoney(data['amount_'+index]);
+        if (absolute<=0 || !['in','out'].includes(direction)) fail('Check the amount and payment direction');
+        amount=direction==='out'?-absolute:absolute;
+        if (!text(description,180)||!validDate(date)) fail('Check the payment date and description');
+      } catch (error) {
+        if (destination==='skip') return {row:source,destination,category:'Other'};
+        fail('PDF row '+(index+1)+': '+error.message);
+      }
+      const base=key(normal(source.account),date,normal(description),amount);
+      const occurrence=(occurrences.get(base)||0)+1;
+      occurrences.set(base,occurrence);
+      return {row:{account:source.account,date,description,amount,occurrence},destination,category:data['category_'+index]};
+    });
+  }
+
   function applyStatement(property, finance, entries, makeId) {
     const rows=finance.rows.slice(), transactions=property.transactions.slice();
     const seen=new Set(rows.map(rowKey));
     const linked=new Set(rows.filter(r=>r.scope==='property').map(r=>String(r.transactionId)));
     let added=0, skipped=0;
     for (const {row,destination,category} of entries) {
+      if (destination==='skip') {skipped++;continue;}
       const identity=rowKey(row);
-      if (seen.has(identity)||destination==='skip') {skipped++;continue;}
+      if (seen.has(identity)) {skipped++;continue;}
       if (!categories.includes(category)) fail('Choose a valid spending category');
+      if (category==='Employment income'&&(row.amount<=0||destination!=='personal')) fail('Save employment income as money in under Everyday spending');
+      if (category==='Rent received'&&row.amount<=0) fail('Rent received must be money in');
+      if (category==='Mortgage payment'&&row.amount>=0) fail('A mortgage payment must be money out');
       let transactionId=null;
       if (destination.startsWith('link:')) {
         const match=matchingTransactions(property,row).find(t=>String(t.id)===destination.slice(5));
@@ -293,5 +354,5 @@
     return [...latest.values()];
   }
 
-  return {empty,validate,categories,parseMoney,validDate,taxYear,rowKey,statement,matchingTransactions,applyStatement,ledger,timeline,recurring,documentFields,upsertDocument,payroll};
+  return {empty,validate,categories,parseMoney,validDate,taxYear,rowKey,statement,pdfSuggestion,matchingTransactions,reviewPdfRows,applyStatement,ledger,timeline,recurring,documentFields,upsertDocument,payroll};
 });

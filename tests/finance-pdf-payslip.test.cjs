@@ -1,0 +1,155 @@
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const {parse} = require('../finance-pdf-payslip.js');
+
+const lines = (input,page=1) => input.trim().split('\n').map(text=>({page,text}));
+
+test('explicit fields retain evidence and distinguish UK PAYE and taxable earnings',()=>{
+  const rows=lines(`
+    Example payslip
+    Employer: Example Services Ltd
+    Pay Date: 30 November, 2026   Tax Code: 1257L W1/M1
+    Gross Pay: 2,200.00
+    Net Pay: 1,957.00
+    Taxable Gross Pay (YTD): £15,400.00
+    Year to Date PAYE Income Tax: GBP 1,127.54
+    National Insurance YTD: 1,030.00
+    Employer Pension YTD: 860.10
+    Employee Pension This Period: 78.86
+  `.replace(/^ {4}/gm,''),2);
+  const {values,evidence,warnings}=parse(rows);
+  assert.deepEqual(values,{
+    employer:'Example Services Ltd',date:'2026-11-30',taxableYtd:'15400.00',
+    payeYtd:'1127.54',pension:'78.86',taxCode:'1257L W1/M1'
+  });
+  assert.deepEqual(evidence.payeYtd,{page:2,text:'Year to Date PAYE Income Tax: GBP 1,127.54'});
+  assert.deepEqual(warnings,[]);
+  assert.equal(values.annualPay,undefined);
+  assert.equal(values.annualPaye,undefined);
+});
+
+test('label/value gaps and clear two-column headers select the correct period',()=>{
+  const {values,warnings}=parse(lines(`
+    Employer Name    Example Services Ltd    Employee number    100009
+    Date Paid    31/08/2026
+    Description    Year to date    This period
+    Taxable pay    £12,546.33    £3,023.88
+    Gross pay    13,291.15    3,173.88
+    Income tax    1,274.40    226.40
+    National Insurance    615.00    123.00
+    Employee pension    495.00    99.00
+    Employer pension    590.00    118.00
+  `.replace(/^ {4}/gm,'')));
+  assert.deepEqual(values,{
+    employer:'Example Services Ltd',date:'2026-08-31',taxableYtd:'12546.33',payeYtd:'1274.40',pension:'99.00'
+  });
+  assert.deepEqual(warnings,[]);
+});
+
+test('a single YTD block accepts only running taxable pay and PAYE totals',()=>{
+  const {values,evidence,warnings}=parse(lines(`
+    COMPANY NAME: Example Services Ltd
+    PAYMENT DATE: 2026-09-30
+    YEAR TO DATE TOTALS
+    Gross pay   22,000.00
+    Gross for Tax   21,000.00
+    Tax deducted   3,202.00
+    Employee pension   630.00
+    This period
+    Taxable pay   4,200.00
+    PAYE   622.00
+    Employee pension   126.00
+  `.replace(/^ {4}/gm,''),3));
+  assert.deepEqual(values,{
+    employer:'Example Services Ltd', date:'2026-09-30', taxableYtd:'21000.00', payeYtd:'3202.00', pension:'126.00'
+  });
+  assert.equal(evidence.taxableYtd.page,3);
+  assert.deepEqual(warnings,[]);
+});
+
+test('plain income tax and gross totals with ambiguous periods remain blank',()=>{
+  const {values,warnings}=parse(lines(`
+    Employee name: Sample Employee
+    National Insurance number: ZZ 00 00 00 X
+    Period ending 30/11/2026
+    Gross pay: £20,300.00
+    Taxable pay: £19,998.00
+    Income Tax: 1,320.30
+    Employee pension: 90.45
+    Net pay: 1,650.00
+    YTD
+    Gross pay: 14,200.00
+  `.replace(/^ {4}/gm,'')));
+  assert.deepEqual(values,{});
+  assert.equal(warnings.length,4);
+});
+
+test('wrong column counts and invalid dates or monetary values require review',()=>{
+  const {values,warnings}=parse(lines(`
+    Employer: Example Ltd
+    Pay date: 31/02/2026
+    This period    YTD
+    Taxable Pay    3,498.40    4,558.20    6,000.00
+    Income Tax YTD: -2.00
+    Employee Pension This Period: EUR 180.02
+  `.replace(/^ {4}/gm,'')));
+  assert.deepEqual(values,{employer:'Example Ltd'});
+  assert.equal(warnings.length,4);
+  assert.match(warnings.join(' '), /year to date could not be read/);
+  assert.match(warnings.join(' '), /pay period could not be read/);
+});
+
+test('YTD scope never carries across page or unknown section boundaries',()=>{
+  const result=parse([
+    ...lines('Employer: Example Ltd\nPay date: 30/06/2026\nYear to Date\nUnrelated section heading\nTaxable pay: 2,200.00\nYear to Date',1),
+    ...lines('Taxable pay: 2,200.00\nPAYE: 99.00',2)
+  ]);
+  assert.deepEqual(result.values,{employer:'Example Ltd',date:'2026-06-30'});
+  assert.equal(result.warnings.length,2);
+});
+
+test('repeated identical values and contradictory figures are reported',()=>{
+  const result=parse(lines(`
+    Employer: Example Ltd
+    Pay date: 30/06/2026
+    Taxable pay YTD: 5,000.00
+    YTD taxable pay: 5000
+    PAYE YTD: 550.00
+    YTD income tax: 560.00
+  `.replace(/^ {4}/gm,'')));
+  assert.equal(result.values.taxableYtd,'5000.00');
+  assert.equal(result.values.payeYtd,undefined);
+  assert.match(result.warnings[0],/more than once/);
+  assert.match(result.warnings[1],/conflicting values/);
+});
+
+test('multiple paid dates or employers never populate a mixed record',()=>{
+  const result=parse([
+    ...lines('Employer: Example Ltd\nPay date: 30/06/2026\nTaxable pay YTD: 5500.00\nPAYE YTD: 0.00',1),
+    ...lines('Employer: Example Ltd\nPay date: 31/07/2026\nTaxable pay YTD: 5500.00\nPAYE YTD: 0.00',2)
+  ]);
+  assert.deepEqual(result.values,{});
+  assert.deepEqual(result.evidence,{});
+  assert.match(result.warnings[0],/one payslip at a time/);
+});
+
+test('wide PDF text item gaps separate explicit source labels without merging values',()=>{
+  const item = (text,x,width) => ({text,x,width});
+  const result=parse([
+    {page:1,text:'Employer Example Ltd Pay Date 30/11/2026',items:[
+      item('Employer',20,36),item('Example Ltd',95,50),item('Pay Date',255,40),item('30/11/2026',315,46)
+    ]},
+    {page:1,text:'Taxable pay YTD 12458.00 PAYE YTD 1588.25',items:[
+      item('Taxable pay',20,50),item(' YTD',70,16),item('12458.00',114,38),
+      item('PAYE YTD',255,44),item('1588.25',315,35)
+    ]},
+    {page:1,text:'Employer Pension 285.30',items:[
+      item('Employer',20,36),item('Pension',75,35),item('285.30',130,32)
+    ]}
+  ]);
+  assert.deepEqual(result.values,{
+    employer:'Example Ltd',date:'2026-11-30',taxableYtd:'12458.00',payeYtd:'1588.25'
+  });
+  assert.deepEqual(result.evidence.payeYtd,{page:1,text:'Taxable pay YTD 12458.00 PAYE YTD 1588.25'});
+  assert.deepEqual(result.warnings,[]);
+});

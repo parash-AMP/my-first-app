@@ -69,3 +69,39 @@ test('latest taxable pay and PAYE are selected per employer and UK tax year',()=
  assert.equal(finance.mortgages[0].annualInterest,600000);
  assert.equal(finance.mortgages[0].propertyId,12);
 });
+
+test('PDF review requires confirmation and validates edited direction, dates and destinations',()=>{
+ const draft=[
+  {account:'Main',date:'2026-11-09',description:'Salary',amount:200000,occurrence:1},
+  {account:'Main',date:'2026-11-09',description:'Mortgage',amount:null,occurrence:1},
+  {account:'Main',date:'',description:'',amount:null,occurrence:1}
+ ];
+ const fields={
+  pdfChecked:'on',
+  destination_0:'personal',date_0:'2026-11-09',description_0:'Salary',amount_0:'2000',direction_0:'in',category_0:'Employment income',
+  destination_1:'property:12',date_1:'2026-11-09',description_1:'Mortgage',amount_1:'800',direction_1:'out',category_1:'Mortgage payment',
+  destination_2:'skip'
+ };
+ assert.throws(()=>F.reviewPdfRows(draft,{...fields,pdfChecked:''}),/Confirm/);
+ assert.throws(()=>F.reviewPdfRows(draft,{...fields,direction_1:''}),/PDF row 2/);
+ assert.throws(()=>F.reviewPdfRows(draft,{...fields,date_1:'2026-11-31'}),/PDF row 2/);
+ const entries=F.reviewPdfRows(draft,fields);
+ const result=F.applyStatement(property(),F.empty(),entries,()=>'mortgage-pdf');
+ assert.equal(result.added,2);
+ assert.equal(result.skipped,1);
+ assert.equal(result.finance.rows[0].category,'Employment income');
+ assert.equal(result.transactions[1].amount,800);
+ assert.throws(()=>F.applyStatement(property(),F.empty(),[{...entries[0],destination:'property:12'}],()=> 'x'),/Everyday spending/);
+ assert.throws(()=>F.applyStatement(property(),F.empty(),[{...entries[1],row:{...entries[1].row,amount:80000}}],()=> 'x'),/money out/);
+});
+
+test('statement suggestions use recorded lender and payroll evidence without choosing a destination',()=>{
+ const portfolio={properties:[{id:12,name:'High Street',payment:800,lender:'Example Bank'}],transactions:[]};
+ const finance=F.upsertDocument(F.empty(),'payslip',{employer:'Example Employer',date:'2026-11-30',taxableYtd:'15000',payeYtd:'1000'});
+ const makeRow=(description,amount)=>({account:'Main',description,amount});
+ assert.deepEqual(F.pdfSuggestion(portfolio,finance,makeRow('EXAMPLE BANK DIRECT DEBIT',-80000)),{category:'Mortgage payment',propertyName:'High Street'});
+ assert.deepEqual(F.pdfSuggestion(portfolio,finance,makeRow('EXAMPLE EMPLOYER',200000)),{category:'Employment income',propertyName:''});
+ assert.deepEqual(F.pdfSuggestion(portfolio,finance,makeRow('EXAMPLE BANK DIRECT DEBIT',-82500)),{category:'Other',propertyName:''});
+ portfolio.properties.push({id:13,name:'Other House',payment:800,lender:'Example Bank'});
+ assert.deepEqual(F.pdfSuggestion(portfolio,finance,makeRow('EXAMPLE BANK DIRECT DEBIT',-80000)),{category:'Mortgage payment',propertyName:''});
+});

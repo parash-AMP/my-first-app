@@ -55,7 +55,7 @@ function harness({existingTax,existingProfile,existingAchievements,initialRecord
   context.window=context;context.addEventListener=(name,fn)=>windowListeners.set(name,fn);context.scrollTo=()=>{};
   vm.createContext(context);
   const base=path.join(__dirname,'..');
-  for(const file of ['personalization.js','achievements.js','finance.js','finance-ui.js','backup.js','enrichment.js','tax-engine.js','tax-ui.js'])vm.runInContext(fs.readFileSync(path.join(base,file),'utf8'),context,{filename:file});
+  for(const file of ['personalization.js','achievements.js','finance.js','finance-pdf-reader.js','finance-pdf-bank.js','finance-pdf-payslip.js','finance-ui.js','backup.js','enrichment.js','tax-engine.js','tax-ui.js'])vm.runInContext(fs.readFileSync(path.join(base,file),'utf8'),context,{filename:file});
   if(profileApiOverrides)context.AMPProfile={...context.AMPProfile,...profileApiOverrides};
   let source=fs.readFileSync(path.join(base,'app.js'),'utf8');
   assert.match(source,/\}\)\(\);\s*$/);

@@ -1,0 +1,113 @@
+const assert=require('node:assert/strict');
+const test=require('node:test');
+const F=require('../finance.js');
+const bank=require('../finance-pdf-bank.js');
+const options={account:'Main GBP',order:'dmy'};
+const page=(...lines)=>[{page:1,lines}];
+function at(...columns){
+ const items=columns.map(([text,x])=>({text,x,width:Math.min(text.length*5,90)}));
+ return {text:items.map(item=>item.text).join(' '),items};
+}
+const heading=at(['Date',20],['Details',99],['Paid out',300],['Paid in',380],['Balance',465]);
+const general=at(['Date',20],['Description',99],['Amount (GBP)',340],['Balance (GBP)',465]);
+
+test('positioned debit and credit columns are reconciled without treating balance as payment',()=>{
+ const result=bank.statement(page(heading,
+  at(['Opening balance',99],['123.45',468]),
+  at(['05/11/2026',20],['Example Grocer',99],['12.34',305],['111.11',467]),
+  at(['06/11/2026',20],['Employer salary',99],['1,000.00',377],['1,111.11',464]),
+  at(['Closing balance',99],['1,111.11',464])),options);
+ assert.deepEqual(result.rows.map(r=>[r.date,r.description,r.amount]),[
+  ['2026-11-05','Example Grocer',-1234],['2026-11-06','Employer salary',100000]
+ ]);
+ assert.equal(result.rows[0].source.page,1);
+ assert.match(result.rows[0].source.text,/111\.11/);
+ assert.deepEqual(result.warnings,[]);
+ assert.deepEqual(result.unresolved,[]);
+});
+
+test('running balances prove unsigned amounts in either chronological direction',()=>{
+ const ascending=bank.statement(page(general,
+  at(['Opening balance',100],['100.00',470]),
+  at(['2026-11-04',20],['Market',100],['15.00',345],['85.00',470]),
+  at(['2026-11-05',20],['Refund',100],['7.50',345],['92.50',470])),options);
+ const descending=bank.statement(page(general,
+  at(['2026-11-05',20],['Refund',100],['7.50',345],['92.50',470]),
+  at(['2026-11-04',20],['Market',100],['15.00',345],['85.00',470]),
+  at(['Opening balance',100],['100.00',470])),options);
+ assert.deepEqual(ascending.rows.map(r=>r.amount),[-1500,750]);
+ assert.deepEqual(descending.rows.map(r=>r.amount),[750,-1500]);
+});
+
+test('fails closed when direction is unclear or the balance does not reconcile',()=>{
+ const result=bank.statement(page(general,
+  at(['2026-11-01',20],['Unknown direction',99],['9.00',345],['100.00',470]),
+  at(['2026-11-02',20],['Printed conflict',99],['-5.00',345],['110.00',470]),
+  at(['2026-11-03',20],['Explicit debit',99],['-3.00',345],['107.00',470])),options);
+ assert.deepEqual(result.rows.map(r=>r.amount),[-300]);
+ assert.equal(result.unresolved.length,2);
+ assert.match(result.unresolved[0].reason,/paid in or paid out/);
+ assert.match(result.unresolved[1].reason,/does not reconcile/);
+ assert.match(result.warnings.join(' '),/do not reconcile/);
+});
+
+test('an explicit period resolves dates across New Year, never silently choosing an unknown year',()=>{
+ const result=bank.statement(page('Statement period: 20 December 2025 to 19 January 2026',heading,
+  at(['28 Dec',20],['Cafe',99],['9.00',305]),
+  at(['2 Jan',20],['Station',99],['11.18',305])),options);
+ assert.deepEqual(result.rows.map(r=>r.date),['2025-12-28','2026-01-02']);
+ const ambiguous=bank.statement(page(heading,at(['28 Dec',20],['Cafe',99],['9.00',305])),options);
+ assert.equal(ambiguous.rows.length,0);
+ assert.equal(ambiguous.unresolved.length,1);
+ assert.match(ambiguous.unresolved[0].reason,/full transaction date/);
+});
+
+test('preserves repeated payments and matches equivalent CSV row identities',()=>{
+ const result=bank.statement(page('Date Description Amount',
+  '2026-11-01 Gym -10.00','2026-11-01 Gym -10.00','2026-11-02 Payroll 99.00 CR'),options);
+ assert.deepEqual(result.rows.map(row=>[row.amount,row.occurrence]),[[-1000,1],[-1000,2],[9900,1]]);
+ const csv=F.statement('Date,Description,Amount\n2026-11-01,Gym,-10.00\n2026-11-01,Gym,-10.00\n2026-11-02,Payroll,99.00',options);
+ assert.deepEqual(result.rows.map(F.rowKey),csv.map(F.rowKey));
+});
+
+test('no-position debit and credit columns cannot guess an unsigned sum',()=>{
+ const result=bank.statement(page('Date Description Money In Money Out','2026-11-02 Direction unknown 4.10'),options);
+ assert.equal(result.rows.length,0);
+ assert.match(result.unresolved[0].reason,/paid in or paid out/);
+});
+
+test('rejects image-only and account currency mismatches and preserves unreadable source rows',()=>{
+ assert.throws(()=>bank.statement(page(),options),/no readable text/);
+ assert.throws(()=>bank.statement(page('Date Description Amount USD','2026-11-01 Example -10.00'),options),/GBP/);
+ const result=bank.statement(page('Date Description Amount GBP','2026-11-01 Foreign transaction 10.00 EUR','2026-11-02 Local card -5.00'),options);
+ assert.equal(result.rows.length,1);
+ assert.deepEqual(result.unresolved.map(row=>row.source.text),['2026-11-01 Foreign transaction 10.00 EUR']);
+});
+
+test('same-date continuation requires printable column evidence',()=>{
+ const result=bank.statement([
+  {page:1,lines:[heading,at(['05/11/2026',20],['Example Grocer',99],['12.34',305]),at(['Example Cafe',99],['5.40',305])]},
+  {page:2,lines:[heading,at(['06/11/2026',20],['Example transport',99],['4.20',305])]}
+ ],options);
+ assert.deepEqual(result.rows.map(r=>[r.date,r.amount,r.source.page]),[
+  ['2026-11-05',-1234,1],['2026-11-05',-540,1],['2026-11-06',-420,2]
+ ]);
+});
+
+test('transaction columns without a preceding date remain visible for review with location',()=>{
+ const result=bank.statement([{page:2,lines:[heading,at(['Example Cafe',99],['5.40',305])]}],options);
+ assert.equal(result.rows.length,0);
+ assert.equal(result.unresolved.length,1);
+ assert.deepEqual(result.unresolved[0].source,{page:2,line:2,text:'Example Cafe 5.40'});
+ assert.match(result.unresolved[0].reason,/full transaction date/);
+});
+
+test('explicit account currency and inconsistent opening and closing totals are caught',()=>{
+ assert.throws(()=>bank.statement(page('Account currency: CHF',heading,at(['05/11/2026',20],['Example',99],['5.00',305])),options),/GBP/);
+ const result=bank.statement(page(heading,
+  at(['Opening balance',99],['100.00',468]),
+  at(['05/11/2026',20],['Example Grocer',99],['5.00',305]),
+  at(['Closing balance',99],['80.00',468])),options);
+ assert.equal(result.rows.length,1);
+ assert.match(result.warnings.join(' '),/do not add up/);
+});
