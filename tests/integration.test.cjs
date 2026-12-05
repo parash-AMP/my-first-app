@@ -49,9 +49,9 @@ function harness({existingTax,existingProfile,existingAchievements,initialRecord
     entries(){return this.values.entries();}
     [Symbol.iterator](){return this.entries();}
   }
-  const nowMs=new Date(currentDate).getTime();
+  let nowMs=new Date(currentDate).getTime(), coachTick;
   class FixedDate extends Date{constructor(...args){super(...(args.length?args:[nowMs]))}static now(){return nowMs}}
-  const context={Date:FixedDate,document,localStorage,indexedDB,Blob,Uint8Array,atob,btoa,Intl,URL:{createObjectURL(blob){downloads.push({blob});return 'blob:test';},revokeObjectURL(){}},FormData:FormDataStub,navigator:{},location:{hash:'',protocol:'file:'},history:{replaceState(){}},confirm:()=>true,setTimeout:()=>1,clearTimeout(){},requestAnimationFrame:fn=>fn(),crypto:{randomUUID:()=> 'generated-id'},console};
+  const context={Date:FixedDate,document,localStorage,indexedDB,Blob,Uint8Array,atob,btoa,Intl,URL:{createObjectURL(blob){downloads.push({blob});return 'blob:test';},revokeObjectURL(){}},FormData:FormDataStub,navigator:{},location:{hash:'',protocol:'file:'},history:{replaceState(){}},confirm:()=>true,setTimeout:()=>1,clearTimeout(){},setInterval(fn){coachTick=fn;return 1},requestAnimationFrame:fn=>fn(),crypto:{randomUUID:()=> 'generated-id'},console};
   context.window=context;context.addEventListener=(name,fn)=>windowListeners.set(name,fn);context.scrollTo=()=>{};
   vm.createContext(context);
   const base=path.join(__dirname,'..');
@@ -75,7 +75,7 @@ function harness({existingTax,existingProfile,existingAchievements,initialRecord
     const handled=api.handleTaxSubmit(event);
     return {handled,event};
   }
-  return {context,api,initial,initialRaw,store,writes,downloads,elements,submitTax,windowListeners,documentListeners,databases,dbWrites};
+  return {context,api,initial,initialRaw,store,writes,downloads,elements,submitTax,windowListeners,documentListeners,databases,dbWrites,runCoachAt(date){nowMs=new Date(date).getTime();coachTick();}};
 }
 
 function assertLegacyUnchanged(h){
@@ -549,4 +549,40 @@ test('two weekly badges for one habit keep status based on one distinct habit',(
  assert.equal(h.api.profileStatusLevel(),1);
  const result=h.context.AMPAchievements.review({habits:h.api.state().app.habits,checks:h.api.state().app.checks,achievements:h.api.state().achievements,start:'2026-10-01',end:'2026-10-31',today:'2026-11-01',pointsMode:'badge'});
  assert.equal(result.badges.length,2);assert.equal(result.totalPoints,20);assert.equal(h.writes.filter(write=>write.key===ACHIEVEMENTS_KEY).length,1);
+});
+
+test('daily coaching uses logged tasks and goals, escapes markup, rolls over and never writes records',()=>{
+  const initial=fixture();
+  initial.app.tasks=[
+    {id:'t1',title:'Review <img src=x>',date:'2026-12-05',time:'10:00',duration:15,done:true},
+    {id:'t2',title:'Draft notes',date:'2026-12-05',time:'11:00',duration:15,done:false},
+    {id:'t3',title:'Walk',date:'2026-12-05',time:'17:00',duration:15,done:false}
+  ];
+  initial.app.goals[0].steps[0].completedAt='2026-12-05T11:00:00Z';
+  const h=harness({initialRecords:initial,currentDate:'2026-12-05T14:00:00Z'});
+  const home=h.elements.get('#main').innerHTML;
+  assert.ok(home.indexOf('Today at a glance')<home.indexOf('Daily coach'));
+  assert.ok(home.indexOf('Daily coach')<home.indexOf('Your workspace'));
+  assert.match(home,/1 of 3 planned tasks marked done today/);
+  assert.match(home,/Review &lt;img src=x&gt;/);
+  assert.match(home,/Goal progress: you marked “First step” complete/);
+  assert.match(home,/1 task is past the scheduled start/);
+  assert.match(home,/start “Draft notes”/);
+  assert.doesNotMatch(home,/<img src=x>/);
+  h.runCoachAt('2026-12-06T00:01:00Z');
+  const coach=h.elements.get('#dailyCoach').innerHTML;
+  assert.match(coach,/datetime="2026-12-06"/);
+  assert.match(coach,/2 tasks were left open yesterday/);
+  assert.doesNotMatch(coach,/First step/);
+  assertLegacyUnchanged(h);
+  assert.equal(h.writes.length,0);
+  assert.equal(h.dbWrites.length,0);
+});
+
+test('daily coaching pauses on malformed planner records instead of misreporting or rewriting',()=>{
+  const initial=fixture();initial.app.tasks=[{id:'broken'}];
+  const h=harness({initialRecords:initial});
+  assert.match(h.elements.get('#main').innerHTML,/Coaching is paused/);
+  assertLegacyUnchanged(h);
+  assert.equal(h.writes.length,0);
 });
