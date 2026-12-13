@@ -645,3 +645,33 @@ test('home date rolls over without pulling a deliberately selected planner date 
   assertLegacyUnchanged(h);
   assert.equal(h.writes.length,0);
 });
+
+test('attack plan scores logged habits, names the existing goal target and preserves raw records',()=>{
+ const initial=fixture();
+ initial.app.habits=[{id:'one',name:'Practice <img src=x>'},{id:'two',name:'Read'}];
+ initial.app.checks={'2026-12-08':{one:true},'2026-12-13':{two:true}};
+ initial.app.goals=[{id:'g',name:'Build savings',due:'2026-12-20',steps:[{name:'List bills',done:true},{name:'Set transfer',done:false}]}];
+ const h=harness({initialRecords:initial,currentDate:'2026-12-13T10:00:00Z'});
+ const html=h.elements.get('#main').innerHTML;
+ assert.match(html,/1 of 2 habits checked in today/);
+ assert.match(html,/Practice &lt;img src=x&gt;” has 4 days without a check-in/);
+ assert.match(html,/Build savings”: 1 of 2 checkpoints complete.*7 days until the target.*Set transfer/);
+ assert.match(html,/Attack plan:<\/strong> Pick a safe, doable version of “Practice/);
+ assert.doesNotMatch(html,/<img src=x>/);
+ assertLegacyUnchanged(h);
+ assert.equal(h.writes.length,0);
+ assert.equal(h.dbWrites.length,0);
+});
+
+test('completed habits stop getting called out and date-only goal targets still get an attack plan',()=>{
+ const initial=fixture();
+ initial.app.checks={'2026-12-13':{'habit-1':true}};
+ initial.app.goals=[{id:'g',name:'Finish portfolio',due:'2026-12-12',steps:[]}];
+ const h=harness({initialRecords:initial,currentDate:'2026-12-13T10:00:00Z'});
+ const html=h.elements.get('#main').innerHTML;
+ assert.match(html,/1 of 1 habits checked in today.*kept the commitments/);
+ assert.match(html,/Finish portfolio”: 0 of 0 checkpoints complete.*Target is 1 day past due/);
+ assert.match(html,/Attack plan:<\/strong> Write one measurable checkpoint for “Finish portfolio”/);
+ assert.doesNotMatch(html,/without a check-in/);
+ assertLegacyUnchanged(h);
+});

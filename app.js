@@ -190,8 +190,40 @@ function overdueCoach(item,day){
  if(days>=2)return {callout:age+'It’s still open. Don’t roll it forward unchanged: decide what has to happen first.',next:'Start '+name+' for five minutes at your next free slot. If blocked, name what you need.'};
  return {callout:age+'It’s still open. Make a fresh plan instead of leaving it hanging.',next:'If '+name+' still matters, start it for five minutes or choose a new time.'};
 }
-// Daily Coach is a read-only view of existing tasks and goal checkpoints.
-function dailyCoachModel(tasks,goals,now){
+function habitCoach(habits,checks,now){
+ const tracked=habits.filter(h=>h&&typeof h.name==='string'&&h.name.trim()&&h.id!=null);
+ if(!tracked.length)return {text:'No habits on the board. Choose one standard you can actually keep.'};
+ const checked=(date,h)=>checks[date]?.[h.id]===true;
+ const day=iso(now),done=tracked.filter(h=>checked(day,h));
+ const count=done.length+' of '+tracked.length+' habits checked in today.';
+ if(done.length===tracked.length)return {text:count+' You kept the commitments you logged. Repeat it tomorrow.'};
+ const recent=Array.from({length:7},(_,i)=>iso(addDays(now,-i-1)));
+ const open=tracked.filter(h=>!checked(day,h)).map(h=>({h,gap:recent.findIndex(d=>checked(d,h))}));
+ open.sort((a,b)=>b.gap-a.gap);
+ const {h,gap}=open[0],name='“'+h.name+'”';
+ const audit=gap>=4?name+' has '+gap+' days without a check-in since the last one. The current setup isn’t working. Cut the effort, change the cue, and make a clean restart.':
+  gap>=2?name+' has '+gap+' days without a check-in. Stop repeating the same plan. Change when or where you start.':
+  gap===1?name+' wasn’t checked in yesterday. Don’t leave today to chance.':
+  name+' isn’t checked in today. A plan isn’t a rep.';
+ return {text:count+' '+audit,next:'Pick a safe, doable version of '+name+' and attach it to a cue today, like finishing lunch. Log it only when it’s done.'};
+}
+function goalCoach(active,upcoming,day){
+ const open=active.filter(g=>typeof g.name==='string'&&g.name.trim()&&(!g.steps.length||g.steps.some(s=>s?.done===false)));
+ const target=open.map(g=>({g,due:validCoachDate(g.due)?g.due:''}))
+  .sort((a,b)=>(a.due||'9999').localeCompare(b.due||'9999'))[0];
+ const first=upcoming[0];
+ if(!target&&!first)return {text:'No open goal target. If you want a result, define what counts as done.'};
+ const g=first&&(!target||!target.due||first.date&&first.date<=target.due)?first.g:target.g;
+ const step=upcoming.find(x=>x.g===g), due=validCoachDate(g.due)?g.due:'';
+ const name='“'+g.name+'”', done=g.steps.filter(s=>s?.done===true).length;
+ const days=due?coachDaysLate(day,due):null;
+ const date=days===null?' No goal target date set.':days>0?' Target is '+days+' day'+(days===1?'':'s')+' past due.':days===0?' Target is due today.':' '+(-days)+' day'+(days===-1?'':'s')+' until the target.';
+ const status=days>0?' The deadline passed. Fix the plan, not the story.':!step?' A goal without a checkpoint is still a wish.':' Next checkpoint: “'+step.s.name+'”.';
+ return {text:name+': '+done+' of '+g.steps.length+' checkpoints complete.'+date+status,next:step?'Take five minutes at your next real opening to start “'+step.s.name+'”.':'Write one measurable checkpoint for '+name+' and give it a date.',urgent:days!==null&&days>=0};
+}
+function validCoachDate(date){return typeof date==='string'&&parseDate(date)&&iso(parseDate(date))===date}
+// Daily Coach is a read-only view of existing tasks, habits and goal checkpoints.
+function dailyCoachModel(tasks,goals,habits,checks,now){
  const day=iso(now);
  const clock=String(now.getHours()).padStart(2,'0')+':'+String(now.getMinutes()).padStart(2,'0');
  const forDay=tasks.filter(t=>t.date===day);
@@ -205,23 +237,26 @@ function dailyCoachModel(tasks,goals,now){
   const at=new Date(s.completedAt);return !Number.isNaN(at.getTime())&&at<=now&&iso(at)===day;
  });
  const upcoming=steps.filter(({s})=>s.done===false).map(({s,g})=>{
-  const date=[s.due,g.due].filter(d=>typeof d==='string'&&parseDate(d)&&iso(parseDate(d))===d).sort()[0]||'';
+  const date=[s.due,g.due].filter(validCoachDate).sort()[0]||'';
   return {s,g,date};
  }).sort((a,b)=>(a.date||'9999').localeCompare(b.date||'9999'));
  const first=upcoming[0], goalDue=first&&first.date===day;
+ const habit=habitCoach(habits,checks,now),goal=goalCoach(active,upcoming,day);
  const oldest=tasks.filter(t=>t.date<day&&!t.done).map(t=>({date:t.date,title:t.title,time:t.time}))
   .concat(upcoming.filter(x=>x.date&&x.date<day).map(x=>({date:x.date,title:x.s.name,time:''})))
   .sort((a,b)=>a.date.localeCompare(b.date)||a.time.localeCompare(b.time))[0];
  const taskCount=done.length+' of '+forDay.length+' tasks on today’s plan are checked off.';
  let win=done.length?taskCount+' You followed through on “'+done[0].title+'”.':forDay.length?taskCount:'Nothing is scheduled for today yet.';
  if(logged.length)win+=' Goal progress: you marked “'+logged[0].s.name+'” complete'+(logged.length>1?' plus '+(logged.length-1)+' more checkpoint'+(logged.length===2?'':'s'):'')+'.';
- if(oldest)return {day,win,...overdueCoach(oldest,day)};
+ if(oldest)return {day,win,habit,goal,...overdueCoach(oldest,day)};
  let callout=late.length?late.length+(late.length===1?' task is':' tasks are')+' past the scheduled start and still open. Pick one to act on; move the rest if the plan changed.':goalDue?'A goal deadline is today and “'+first.s.name+'” is still open. Decide the next step rather than carrying it silently.':open.length?'Protect the next start time. Do the next task before adding another.':forDay.length?'You cleared today’s list. Check whether the next goal step has a time.':'An empty plan isn’t a failed day. Give one meaningful action a time.';
  let next;
  if(late.length)next='If you have five minutes now, start “'+late[0].title+'”. If not, pick a new time.';
  else if(goalDue)next='If you get a clear five-minute slot today, make a start on “'+first.s.name+'” for “'+first.g.name+'”.';
  else if(open.length)next='At '+open[0].time+', open what you need and start “'+open[0].title+'” for five minutes.';
- else if(first)next='If you have five minutes after your next break, start “'+first.s.name+'” for “'+first.g.name+'”.';
+ else if(goal.urgent)next=goal.next;
+ else if(habit.next)next=habit.next;
+ else if(goal.next)next=goal.next;
  else {
   const prompts=[
    'Pick one small step and put it on the planner at a time you can keep.',
@@ -234,15 +269,17 @@ function dailyCoachModel(tasks,goals,now){
   ];
   next=prompts[now.getDay()];
  }
- return {day,win,callout,next};
+ return {day,win,habit,goal,callout,next};
 }
 function dailyCoachView(now=new Date()){
  if(loadErrors.includes('habits, goals or Life Admin')||!plannerListValid(app))return '<p class="private-caution">Saved progress could not be read. Coaching is paused; your records were left unchanged by the coach.</p>';
- const m=dailyCoachModel(plannerTasks(),app.goals,now);
+ const m=dailyCoachModel(plannerTasks(),app.goals,app.habits,app.checks,now);
  return `<div class="planner-heading"><h2>${I('target')} Daily coach</h2><time class="brief-note" datetime="${m.day}">${E(formatDate(m.day,{weekday:'short',day:'numeric',month:'short'}))}</time></div>
  <p style="margin:12px 0 0;overflow-wrap:anywhere"><strong>Credit earned:</strong> ${E(m.win)}</p>
  <p style="margin:8px 0 0;overflow-wrap:anywhere"><strong>Straight talk:</strong> ${E(m.callout)}</p>
- <p style="margin:8px 0 0;overflow-wrap:anywhere"><strong>Next move:</strong> ${E(m.next)}</p>
+ <p style="margin:8px 0 0;overflow-wrap:anywhere"><strong>Habit score:</strong> ${E(m.habit.text)}</p>
+ <p style="margin:8px 0 0;overflow-wrap:anywhere"><strong>Goal target:</strong> ${E(m.goal.text)}</p>
+ <p style="margin:8px 0 0;overflow-wrap:anywhere"><strong>Attack plan:</strong> ${E(m.next)}</p>
  <p class="brief-note" style="margin:12px 0 0">Refreshes daily when you open or return to AMP. Coaching stays on this device.</p>`;
 }
 function refreshDailyCoach(){
