@@ -194,7 +194,7 @@ function withSpecificMove(result,move){return move?{...result,next:move}:result}
 function overdueCoach(item,day){
  const days=coachDaysLate(day,item.date), name='“'+item.title+'”';
  const age=name+' is '+days+' day'+(days===1?'':'s')+' overdue. ';
- if(days>=7)return {callout:age+'Keeping it open without a plan is not working. You set the target. Why are you still missing it? Are you doing the work or just talking about it? Stop moving the date. Start moving the work.',next:'Set a five-minute timer. Start the smallest real step on '+name+' today, or make an explicit decision to change the plan.'};
+ if(days>=7)return {callout:age+'Keeping it open without a plan is not working. You set the fucking target. Are you doing the work or just talking about it? Stop giving yourself credit for intending to start. Do the work or change the plan. Don’t bullshit yourself about which one you chose.',next:'Set a five-minute timer. Start the smallest real step on '+name+' today, or make an explicit decision to change the plan.'};
  if(days>=4)return {callout:age+'The current plan isn’t getting this done. Don’t run a losing play again. Make the action smaller or cut it.',next:'Block five minutes today for the smallest useful part of '+name+'.'};
  if(days>=2)return {callout:age+'It’s still open. Don’t roll it forward unchanged. Name the blocker and deal with it.',next:'Start '+name+' for five minutes at your next free slot. If blocked, name what you need.'};
  return {callout:age+'It’s still open. Make a fresh plan. Putting it off isn’t a decision.',next:'If '+name+' still matters, start it for five minutes or choose a new time.'};
