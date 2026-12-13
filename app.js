@@ -290,7 +290,7 @@ function dailyCoachView(now=new Date()){
  <p style="margin:8px 0 0;overflow-wrap:anywhere"><strong>Habit score:</strong> ${E(m.habit.text)}</p>
  <p style="margin:8px 0 0;overflow-wrap:anywhere"><strong>Goal target:</strong> ${E(m.goal.text)}</p>
  <p style="margin:8px 0 0;overflow-wrap:anywhere"><strong>Attack plan:</strong> ${E(m.next)}</p>
- <p class="brief-note" style="margin:12px 0 0">Refreshes daily when you open or return to AMP. Coaching stays on this device.</p>`;
+ <p class="brief-note" style="margin:12px 0 0">New assessment at local midnight while AMP is active, or when you reopen it. Coaching stays on this device.</p>`;
 }
 function refreshDailyCoach(){
  if(document.hidden||ui.page!=='home')return;
@@ -301,6 +301,20 @@ function refreshDailyCoach(){
  const card=$('#dailyCoach');if(!card)return;
  const content=dailyCoachView(at);
  if(card.ampCoachContent!==content){card.ampCoachContent=content;card.innerHTML=content;}
+}
+let coachMidnightTimer;
+function armCoachMidnight(){
+ clearTimeout(coachMidnightTimer);
+ const now=new Date(),midnight=new Date(now);
+ midnight.setHours(24,0,0,0);
+ coachMidnightTimer=setTimeout(()=>{
+  refreshDailyCoach();
+  armCoachMidnight();
+ },Math.max(1,midnight-now));
+}
+function resumeDailyCoach(){
+ refreshDailyCoach();
+ armCoachMidnight();
 }
 function homeView(){const p=propertyStats(),todayChecks=checkCount(today()),adminAction=app.cases.filter(c=>c.status==='action').length,pending=app.cases.filter(c=>c.status==='waiting').length,goalDone=app.goals.filter(g=>g.steps&&g.steps.length&&g.steps.every(s=>s.done)).length,goalsN=app.goals.length;const modules=[{key:'property',name:'Property',desc:property.properties.length?`${property.properties.length} properties · ${money(p.equity)} estimated equity`:'Manage your properties and finances',ic:'building',icClass:'cream'},{key:'discipline',name:'Discipline',desc:`${todayChecks}/${app.habits.length} habits checked today`,ic:'calendarCheck',icClass:'blue'},{key:'admin',name:'Life Admin',desc:`${adminAction} need action · ${pending} waiting`,ic:'folder',icClass:'purple'},{key:'goals',name:'Goals',desc:`${goalDone} of ${goalsN} journeys completed`,ic:'target',icClass:'rose'}];const cases=app.cases.filter(c=>c.status==='action'||c.status==='scheduled').sort((a,b)=>(a.due||'9999').localeCompare(b.due||'9999')).slice(0,3);return `<section class="welcome-hero"><div><span class="eyebrow">YOUR PERSONAL COMMAND CENTRE</span><h1>${profile.displayName?`Welcome home,<br>${E(profile.displayName)}.`:`Everything moving.<br>One place.`}</h1>${profile.status?`<p class="profile-status">${E(profile.status)}</p>`:''}<p>Your properties, habits, life admin and personal journeys — organised around you.</p><button class="hero-profile-link" data-action="profile">${I('edit')} ${profile.displayName||profile.avatarPhotoId?'Edit profile':'Make it yours'}</button>${profileError?'<p class="profile-read-error">Your saved profile could not be read. It has been kept for recovery.</p>':''}</div>${profile.avatarPhotoId?`<button class="hero-avatar-button" data-action="profile" aria-label="Edit your profile">${avatarMarkup('profile-avatar-hero')}</button>`:`<div class="hero-decoration" aria-hidden="true"><span></span></div>`}</section>${plannerView()}<section class="card planner-card" id="dailyCoach" aria-label="Daily coach">${dailyCoachView()}</section><div class="section-top"><div><h2>Your workspace</h2><p class="brief-note">Four spaces. One seamless system.</p></div></div><div class="module-grid">${modules.map(m=>`<button class="module-card" data-page="${m.key}"><span class="arrow-corner">${I('upRight')}</span><span class="round-icon ${m.icClass}">${I(m.ic)}</span><span><span class="card-title">${m.name}</span><span class="card-desc" style="display:block">${E(m.desc)}</span></span></button>`).join('')}</div><div class="section-top"><h2>At a glance</h2><span class="muted-label">LIVE FROM YOUR DATA</span></div><div class="metric-grid">${metric('PROPERTY EQUITY',property.properties.length?money(p.equity):'—','Estimated value less debt','building','cream')}${metric('HABITS TODAY',`${todayChecks}/${app.habits.length}`,'Daily check-ins','calendarCheck','blue')}${metric('OPEN ADMIN',String(adminAction),'Cases needing action','folder','purple')}${metric('GOALS ACTIVE',String(app.goals.filter(g=>!g.archived).length),'Journeys you created','target','rose')}</div><div class="section-top"><h2>Next on your radar</h2><button class="section-link" data-page="admin">View Life Admin ${I('arrow')}</button></div><div class="home-bottom"><div class="card"><div class="small-row"><h3 style="margin:0">Admin queue</h3><span class="tag ${adminAction?'amber':'gray'}">${adminAction} to do</span></div>${cases.length?cases.map(c=>`<button class="home-line" style="width:100%;background:none;border-left:0;border-right:0;border-top:0;text-align:left;cursor:pointer" data-action="openCase" data-id="${E(c.id)}"><div><strong class="item-title">${E(c.title)}</strong><div class="line-sub">${E(c.nextAction||'Open case for details')}</div></div><span class="line-right">${c.due?formatDate(c.due,{day:'numeric',month:'short'}):I('chevronR')}</span></button>`).join(''):`<div class="empty-state" style="padding:27px 8px">${I('checkCircle')}<h3>All clear for now</h3><p>Your next admin actions will appear here.</p></div>`}</div><div class="card"><div class="small-row"><h3 style="margin:0">Keep the momentum</h3><span class="tag">${todayChecks} ticks</span></div><div class="home-line"><div><strong class="item-title">Daily discipline</strong><div class="line-sub">Check your habits for today</div></div><button class="icon-btn" data-page="discipline" aria-label="Open discipline">${I('chevronR')}</button></div><div class="home-line"><div><strong class="item-title">Goal journeys</strong><div class="line-sub">Move a checkpoint forward</div></div><button class="icon-btn" data-page="goals" aria-label="Open goals">${I('chevronR')}</button></div></div></div>`}
 // PROPERTY: reads/writes the same property-manager-v1 storage used by the original app.
@@ -609,10 +623,11 @@ $('#importFile').addEventListener('change',async e=>{const mode=ui.importMode;ui
 window.addEventListener('storage',e=>{if(e.key===TAX_KEY){try{tax=JSON.parse(e.newValue)||{version:1,years:{}};if(!ui.taxDirty)render()}catch(err){}}else if(e.key===AMPAchievements.storageKey){loadAchievements();if(!ui.taxDirty)render()}else if(e.key===AMPProfile.storageKey){loadProfile();if(!ui.taxDirty)render()}else if(e.key===PROPERTY_KEY||e.key===AMP_KEY){load();if(e.key===AMP_KEY)reconcileAchievements();if(!ui.taxDirty)render()}});
 document.addEventListener('input',e=>{if(e.target.closest('#taxForm')){ui.taxDirty=true;const el=$('#taxUnsaved');if(el)el.textContent=' Unsaved changes — save to update the estimate.'}});
 window.addEventListener('beforeunload',e=>{if(ui.taxDirty){e.preventDefault();e.returnValue=''}});
-document.addEventListener('visibilitychange',refreshDailyCoach);
-window.addEventListener('pageshow',refreshDailyCoach);
-window.addEventListener('focus',refreshDailyCoach);
+document.addEventListener('visibilitychange',resumeDailyCoach);
+window.addEventListener('pageshow',resumeDailyCoach);
+window.addEventListener('focus',resumeDailyCoach);
 setInterval(refreshDailyCoach,30000);
+armCoachMidnight();
 window.addEventListener('hashchange',()=>{const name=location.hash.slice(1);if(pageNames[name]&&name!==ui.page)go(name)});
 // Waiting cases return to the action queue on the day after their follow-up date.
 let dueUpdated=false;for(const c of app.cases){if(c.status==='waiting'&&c.due&&c.due<today()){c.status='action';c.history??=[];c.history.push({date:today(),title:'Follow-up due',body:'Returned to your action queue'});dueUpdated=true}}if(dueUpdated)save();

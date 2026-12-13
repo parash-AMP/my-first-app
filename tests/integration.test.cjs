@@ -49,9 +49,9 @@ function harness({existingTax,existingProfile,existingAchievements,initialRecord
     entries(){return this.values.entries();}
     [Symbol.iterator](){return this.entries();}
   }
-  let nowMs=new Date(currentDate).getTime(), coachTick;
+  let nowMs=new Date(currentDate).getTime(), coachTick, midnightTick, midnightDelay;
   class FixedDate extends Date{constructor(...args){super(...(args.length?args:[nowMs]))}static now(){return nowMs}}
-  const context={Date:FixedDate,document,localStorage,indexedDB,Blob,Uint8Array,atob,btoa,Intl,URL:{createObjectURL(blob){downloads.push({blob});return 'blob:test';},revokeObjectURL(){}},FormData:FormDataStub,navigator:{},location:{hash:'',protocol:'file:'},history:{replaceState(){}},confirm:()=>true,setTimeout:()=>1,clearTimeout(){},setInterval(fn){coachTick=fn;return 1},requestAnimationFrame:fn=>fn(),crypto:{randomUUID:()=> 'generated-id'},console};
+  const context={Date:FixedDate,document,localStorage,indexedDB,Blob,Uint8Array,atob,btoa,Intl,URL:{createObjectURL(blob){downloads.push({blob});return 'blob:test';},revokeObjectURL(){}},FormData:FormDataStub,navigator:{},location:{hash:'',protocol:'file:'},history:{replaceState(){}},confirm:()=>true,setTimeout(fn,delay){if(String(fn).includes("armCoachMidnight()")){midnightTick=fn;midnightDelay=delay;}return 1},clearTimeout(){},setInterval(fn){coachTick=fn;return 1},requestAnimationFrame:fn=>fn(),crypto:{randomUUID:()=> 'generated-id'},console};
   context.window=context;context.addEventListener=(name,fn)=>windowListeners.set(name,fn);context.scrollTo=()=>{};
   vm.createContext(context);
   const base=path.join(__dirname,'..');
@@ -75,7 +75,7 @@ function harness({existingTax,existingProfile,existingAchievements,initialRecord
     const handled=api.handleTaxSubmit(event);
     return {handled,event};
   }
-  return {context,api,initial,initialRaw,store,writes,downloads,elements,submitTax,windowListeners,documentListeners,databases,dbWrites,runCoachAt(date,event){nowMs=new Date(date).getTime();(event==='visibilitychange'?documentListeners.get(event):event?windowListeners.get(event):coachTick)();}};
+  return {context,api,initial,initialRaw,store,writes,downloads,elements,submitTax,windowListeners,documentListeners,databases,dbWrites,midnightDelay:()=>midnightDelay,runMidnightAt(date){nowMs=new Date(date).getTime();midnightTick();},runCoachAt(date,event){nowMs=new Date(date).getTime();(event==='visibilitychange'?documentListeners.get(event):event?windowListeners.get(event):coachTick)();}};
 }
 
 function assertLegacyUnchanged(h){
@@ -683,6 +683,16 @@ test('personal coaching uses configured profile and relevant local goal names wi
  const html=h.elements.get('#main').innerHTML;
  assert.match(html,/Straight talk:<\/strong> Sam,/);
  assert.match(html,/Attack plan:<\/strong> Open the portfolio.*first three bullets/);
+ assertLegacyUnchanged(h);
+ assert.equal(h.writes.length,0);
+});
+
+test('daily coach schedules local midnight and refreshes then without a focus or interval event',()=>{
+ const h=harness({currentDate:'2026-12-13T23:59:57Z'});
+ assert.equal(h.midnightDelay(),3000);
+ h.runMidnightAt('2026-12-14T00:00:00Z');
+ assert.match(h.elements.get('#dailyCoach').innerHTML,/datetime="2026-12-14"/);
+ assert.equal(h.midnightDelay(),86400000);
  assertLegacyUnchanged(h);
  assert.equal(h.writes.length,0);
 });
