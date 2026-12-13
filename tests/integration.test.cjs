@@ -75,7 +75,7 @@ function harness({existingTax,existingProfile,existingAchievements,initialRecord
     const handled=api.handleTaxSubmit(event);
     return {handled,event};
   }
-  return {context,api,initial,initialRaw,store,writes,downloads,elements,submitTax,windowListeners,documentListeners,databases,dbWrites,runCoachAt(date){nowMs=new Date(date).getTime();coachTick();}};
+  return {context,api,initial,initialRaw,store,writes,downloads,elements,submitTax,windowListeners,documentListeners,databases,dbWrites,runCoachAt(date,event){nowMs=new Date(date).getTime();(event==='visibilitychange'?documentListeners.get(event):event?windowListeners.get(event):coachTick)();}};
 }
 
 function assertLegacyUnchanged(h){
@@ -563,7 +563,7 @@ test('daily coaching uses logged tasks and goals, escapes markup, rolls over and
   const home=h.elements.get('#main').innerHTML;
   assert.ok(home.indexOf('Today at a glance')<home.indexOf('Daily coach'));
   assert.ok(home.indexOf('Daily coach')<home.indexOf('Your workspace'));
-  assert.match(home,/1 of 3 planned tasks marked done today/);
+  assert.match(home,/1 of 3 tasks on today’s plan are checked off/);
   assert.match(home,/Review &lt;img src=x&gt;/);
   assert.match(home,/Goal progress: you marked “First step” complete/);
   assert.match(home,/1 task is past the scheduled start/);
@@ -572,7 +572,7 @@ test('daily coaching uses logged tasks and goals, escapes markup, rolls over and
   h.runCoachAt('2026-12-06T00:01:00Z');
   const coach=h.elements.get('#dailyCoach').innerHTML;
   assert.match(coach,/datetime="2026-12-06"/);
-  assert.match(coach,/2 tasks were left open yesterday/);
+  assert.match(coach,/Draft notes” is 1 day overdue/);
   assert.doesNotMatch(coach,/First step/);
   assertLegacyUnchanged(h);
   assert.equal(h.writes.length,0);
@@ -583,6 +583,65 @@ test('daily coaching pauses on malformed planner records instead of misreporting
   const initial=fixture();initial.app.tasks=[{id:'broken'}];
   const h=harness({initialRecords:initial});
   assert.match(h.elements.get('#main').innerHTML,/Coaching is paused/);
+  assertLegacyUnchanged(h);
+  assert.equal(h.writes.length,0);
+});
+
+test('missed actions escalate per local date after skipped days, with no persisted coaching state',()=>{
+  const initial=fixture();
+  initial.app.tasks=[
+    {id:'old',title:'Send the form',date:'2026-12-05',time:'09:00',duration:15,done:false},
+    {id:'new',title:'Fresh task',date:'2026-12-12',time:'17:00',duration:10,done:false},
+    {id:'done',title:'Already checked',date:'2026-11-29',time:'08:00',duration:5,done:true},
+  ];
+  const h=harness({initialRecords:initial,currentDate:'2026-12-06T10:00:00Z'});
+  for(const [date,event,pattern] of [
+    ['2026-12-06','pageshow',/1 day overdue.*Make a fresh plan/],
+    ['2026-12-07','visibilitychange',/2 days overdue.*Don’t roll it forward unchanged/],
+    ['2026-12-09','focus',/4 days overdue.*current plan isn’t getting this done/],
+    ['2026-12-12','pageshow',/7 days overdue.*Keeping it open without a plan is not working/],
+    ['2026-12-13',null,/8 days overdue/],
+  ]) {
+    h.runCoachAt(date+'T10:00:00Z',event);
+    assert.match(h.elements.get('#dailyCoach').innerHTML,pattern);
+    assert.doesNotMatch(h.elements.get('#dailyCoach').innerHTML,/Already checked/);
+  }
+  const reopened=harness({initialRecords:initial,currentDate:'2026-12-13T10:00:00Z'});
+  assert.match(reopened.elements.get('#main').innerHTML,/Send the form” is 8 days overdue/);
+  assertLegacyUnchanged(h); assertLegacyUnchanged(reopened);
+  assert.equal(h.writes.length,0); assert.equal(h.dbWrites.length,0);
+  assert.equal(reopened.writes.length,0);
+  h.api.handleAction({target:{closest:selector=>selector==='[data-action]'?{dataset:{action:'togglePlannerTask',id:'old'}}:null}});
+  assert.doesNotMatch(h.elements.get('#main').innerHTML,/Send the form” is 8 days overdue/);
+  assert.match(h.elements.get('#main').innerHTML,/Fresh task” is 1 day overdue/);
+});
+
+test('a dated open goal still escalates, but archived goals and empty days do not',()=>{
+  const initial=fixture();
+  initial.app.goals=[{id:'g',name:'Build the plan',steps:[{name:'Book the slot',done:false,due:'2026-12-05'}]}];
+  const h=harness({initialRecords:initial,currentDate:'2026-12-08T10:00:00Z'});
+  assert.match(h.elements.get('#main').innerHTML,/Book the slot” is 3 days overdue/);
+  initial.app.goals[0].archived=true;
+  const archived=harness({initialRecords:initial,currentDate:'2026-12-08T10:00:00Z'});
+  assert.match(archived.elements.get('#main').innerHTML,/An empty plan isn’t a failed day/);
+  assert.doesNotMatch(archived.elements.get('#main').innerHTML,/Book the slot” is 3 days overdue/);
+  assert.equal(h.writes.length,0); assert.equal(archived.writes.length,0);
+});
+
+test('home date rolls over without pulling a deliberately selected planner date forward',()=>{
+  const initial=fixture();
+  initial.app.tasks=[{id:'t',title:'Tomorrow task',date:'2026-12-06',time:'09:00',duration:5,done:false}];
+  const button=dataset=>({target:{closest:s=>s==='[data-action]'?{dataset}:null}});
+  const h=harness({initialRecords:initial,currentDate:'2026-12-05T22:00:00Z'});
+  h.api.handleAction(button({action:'plannerToday'}));
+  h.runCoachAt('2026-12-06T00:01:00Z','pageshow');
+  assert.match(h.elements.get('#main').innerHTML,/Planned today.*|Tomorrow task/);
+  assert.match(h.elements.get('#main').innerHTML,/Tomorrow task/);
+  assert.match(h.elements.get('#main').innerHTML,/datetime="2026-12-06"/);
+  h.api.handleAction(button({action:'plannerDay',dir:'-1'}));
+  h.runCoachAt('2026-12-07T00:01:00Z','visibilitychange');
+  assert.match(h.elements.get('#main').innerHTML,/Day at a glance/);
+  assert.match(h.elements.get('#main').innerHTML,/datetime="2026-12-07"/);
   assertLegacyUnchanged(h);
   assert.equal(h.writes.length,0);
 });

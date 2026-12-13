@@ -126,7 +126,8 @@ function showAchievementUnlock(badges){
 loadAchievements();reconcileAchievements();
 function header(){const now=new Date();$('#todayDate').textContent=new Intl.DateTimeFormat('en-GB',{weekday:'short',day:'numeric',month:'short'}).format(now);$('#breadcrumb').textContent='AMP / '+ui.page.toUpperCase();$('#topTitle').textContent=pageNames[ui.page]||'Dashboard';$('#settingsIcon').innerHTML=I('settings');$('#profileButton').innerHTML=avatarMarkup('profile-avatar-small');const nav=Object.keys(pageNames);$('#desktopNav').innerHTML=nav.map(p=>`<button class="side-item ${ui.page===p?'active':''}" data-page="${p}" ${ui.page===p?'aria-current="page"':''}>${I(pageIcons[p])}<span>${pageNames[p]}</span></button>`).join('');$('#mobileNav').innerHTML=nav.map(p=>`<button class="nav-item ${ui.page===p?'active':''}" data-page="${p}" ${ui.page===p?'aria-current="page"':''}>${I(pageIcons[p])}<span>${p==='home'?'Home':p==='discipline'?'Habits':p==='admin'?'Admin':pageNames[p]}</span></button>`).join('')}
 function go(p){if(ui.restoreBusy)return toast('Wait for the current backup operation to finish.');if(ui.taxDirty&&!confirm('Leave without saving your tax changes?'))return;ui.taxDirty=false;ui.taxOpen=false;ui.page=pageNames[p]?p:'home';ui.caseId=null;ui.goalId=null;ui.propertyId=null;history.replaceState(null,'','#'+ui.page);render();window.scrollTo({top:0,behavior:'smooth'})}
-function render(){header();let html=ui.page==='home'?homeView():ui.page==='property'?propertyView():ui.page==='discipline'?disciplineView():ui.page==='admin'?adminView():goalsView();$('#main').innerHTML=`<div class="page">${loadErrors.length?`<p class="private-caution">Some existing ${E(loadErrors.join(" and "))} data could not be read. Saving is blocked to protect it. Keep this browser data and seek recovery help.</p>`:""}${html}<p class="footer-note">AMP · Made for your own rhythm. Data is stored in this browser, not in your GitHub repository.</p></div>`;if(ui.page==='admin'&&ui.caseId)renderAttachments(ui.caseId);renderPhotos()}
+let homeDayRendered='';
+function render(){header();if(ui.page==='home')homeDayRendered=today();let html=ui.page==='home'?homeView():ui.page==='property'?propertyView():ui.page==='discipline'?disciplineView():ui.page==='admin'?adminView():goalsView();$('#main').innerHTML=`<div class="page">${loadErrors.length?`<p class="private-caution">Some existing ${E(loadErrors.join(" and "))} data could not be read. Saving is blocked to protect it. Keep this browser data and seek recovery help.</p>`:""}${html}<p class="footer-note">AMP · Made for your own rhythm. Data is stored in this browser, not in your GitHub repository.</p></div>`;if(ui.page==='admin'&&ui.caseId)renderAttachments(ui.caseId);renderPhotos()}
 const metric=(label,value,note='',ic='chart',icClass='')=>`<div class="card metric-card"><div class="round-icon ${icClass}">${I(ic)}</div><span class="muted-label">${E(label)}</span><div class="metric-value">${E(value)}</div>${note?`<div class="metric-note">${E(note)}</div>`:''}</div>`;
 const cta=(label,act,extra='')=>`<button class="action-btn" data-action="${act}" ${extra}>${I('plus')} ${E(label)}</button>`;
 // Planner data is optional and is only created when a task is saved.
@@ -174,18 +175,29 @@ function plannerSubmit(data,id){
   tasks[i]={...tasks[i],title,date,time,duration};
   return tasks;
  },id?'Task updated':'Task added');
- if(ok){ui.plannerDate=date;closeModal();render()}
+ if(ok){ui.plannerDate=date===today()?null:date;closeModal();render()}
 }
 
+// Difference in displayed calendar dates, not elapsed 24-hour periods (DST safe).
+function coachDaysLate(day,due){
+ return Math.round((Date.parse(day+'T00:00:00Z')-Date.parse(due+'T00:00:00Z'))/86400000);
+}
+function overdueCoach(item,day){
+ const days=coachDaysLate(day,item.date), name='“'+item.title+'”';
+ const age=name+' is '+days+' day'+(days===1?'':'s')+' overdue. ';
+ if(days>=7)return {callout:age+'Keeping it open without a plan is not working. Decide today: do it, change the plan, or drop it.',next:'Give '+name+' one concrete action and a real start time today, or take it off the plan.'};
+ if(days>=4)return {callout:age+'The current plan isn’t getting this done. Make the action smaller or stop carrying it.',next:'Block five minutes today for the smallest useful part of '+name+'.'};
+ if(days>=2)return {callout:age+'It’s still open. Don’t roll it forward unchanged: decide what has to happen first.',next:'Start '+name+' for five minutes at your next free slot. If blocked, name what you need.'};
+ return {callout:age+'It’s still open. Make a fresh plan instead of leaving it hanging.',next:'If '+name+' still matters, start it for five minutes or choose a new time.'};
+}
 // Daily Coach is a read-only view of existing tasks and goal checkpoints.
 function dailyCoachModel(tasks,goals,now){
- const day=iso(now), yesterday=iso(addDays(now,-1));
+ const day=iso(now);
  const clock=String(now.getHours()).padStart(2,'0')+':'+String(now.getMinutes()).padStart(2,'0');
  const forDay=tasks.filter(t=>t.date===day);
  const done=forDay.filter(t=>t.done===true);
  const open=forDay.filter(t=>t.done===false).sort((a,b)=>a.time.localeCompare(b.time));
  const late=open.filter(t=>t.time<clock);
- const carry=tasks.filter(t=>t.date===yesterday&&t.done===false).sort((a,b)=>a.time.localeCompare(b.time));
  const active=goals.filter(g=>g&&g.archived!==true&&Array.isArray(g.steps));
  const steps=active.flatMap(g=>g.steps.filter(s=>s&&typeof s.name==='string'&&s.name.trim()).map(s=>({s,g})));
  const logged=steps.filter(({s})=>{
@@ -196,18 +208,32 @@ function dailyCoachModel(tasks,goals,now){
   const date=[s.due,g.due].filter(d=>typeof d==='string'&&parseDate(d)&&iso(parseDate(d))===d).sort()[0]||'';
   return {s,g,date};
  }).sort((a,b)=>(a.date||'9999').localeCompare(b.date||'9999'));
- const first=upcoming[0], goalDue=first&&first.date&&first.date<=day;
- const taskCount=done.length+' of '+forDay.length+' planned tasks marked done today.';
+ const first=upcoming[0], goalDue=first&&first.date===day;
+ const oldest=tasks.filter(t=>t.date<day&&!t.done).map(t=>({date:t.date,title:t.title,time:t.time}))
+  .concat(upcoming.filter(x=>x.date&&x.date<day).map(x=>({date:x.date,title:x.s.name,time:''})))
+  .sort((a,b)=>a.date.localeCompare(b.date)||a.time.localeCompare(b.time))[0];
+ const taskCount=done.length+' of '+forDay.length+' tasks on today’s plan are checked off.';
  let win=done.length?taskCount+' You followed through on “'+done[0].title+'”.':forDay.length?taskCount:'Nothing is scheduled for today yet.';
  if(logged.length)win+=' Goal progress: you marked “'+logged[0].s.name+'” complete'+(logged.length>1?' plus '+(logged.length-1)+' more checkpoint'+(logged.length===2?'':'s'):'')+'.';
- let callout=late.length?late.length+(late.length===1?' task is':' tasks are')+' past the scheduled start and still open. Pick one to act on; move the rest if the plan changed.':goalDue?'A goal deadline is '+(first.date<day?'past':'today')+' and “'+first.s.name+'” is still open. Decide the next step rather than carrying it silently.':!open.length&&carry.length?carry.length+(carry.length===1?' task was':' tasks were')+' left open yesterday. Choose what to carry forward; don’t copy the whole list by default.':open.length?'Protect the next start time. Do the next task before adding another.':forDay.length?'You cleared today’s list. Check whether the next goal step has a time.':'An empty plan isn’t a failed day. Give one meaningful action a time.';
+ if(oldest)return {day,win,...overdueCoach(oldest,day)};
+ let callout=late.length?late.length+(late.length===1?' task is':' tasks are')+' past the scheduled start and still open. Pick one to act on; move the rest if the plan changed.':goalDue?'A goal deadline is today and “'+first.s.name+'” is still open. Decide the next step rather than carrying it silently.':open.length?'Protect the next start time. Do the next task before adding another.':forDay.length?'You cleared today’s list. Check whether the next goal step has a time.':'An empty plan isn’t a failed day. Give one meaningful action a time.';
  let next;
  if(late.length)next='If you have five minutes now, start “'+late[0].title+'”. If not, pick a new time.';
  else if(goalDue)next='If you get a clear five-minute slot today, make a start on “'+first.s.name+'” for “'+first.g.name+'”.';
  else if(open.length)next='At '+open[0].time+', open what you need and start “'+open[0].title+'” for five minutes.';
- else if(carry.length)next='If “'+carry[0].title+'” still matters, give it a new slot. If not, leave it off today’s plan.';
  else if(first)next='If you have five minutes after your next break, start “'+first.s.name+'” for “'+first.g.name+'”.';
- else next='Pick one small step and put it on the planner at a time you can keep.';
+ else {
+  const prompts=[
+   'Pick one small step and put it on the planner at a time you can keep.',
+   'Name the one thing that would make tomorrow easier. Give it five minutes today.',
+   'Tie one small task to something you already do, like finishing lunch.',
+   'Make the first step so small you can begin it in two minutes.',
+   'Pick one task, name what might get in the way, and plan around it.',
+   'Block one short slot for something that matters before the day fills up.',
+   'Decide what “done” looks like for one small action and give it a start time.'
+  ];
+  next=prompts[now.getDay()];
+ }
  return {day,win,callout,next};
 }
 function dailyCoachView(now=new Date()){
@@ -217,12 +243,16 @@ function dailyCoachView(now=new Date()){
  <p style="margin:12px 0 0;overflow-wrap:anywhere"><strong>Credit earned:</strong> ${E(m.win)}</p>
  <p style="margin:8px 0 0;overflow-wrap:anywhere"><strong>Straight talk:</strong> ${E(m.callout)}</p>
  <p style="margin:8px 0 0;overflow-wrap:anywhere"><strong>Next move:</strong> ${E(m.next)}</p>
- <p class="brief-note" style="margin:12px 0 0">Based on what you log in AMP. Updates here automatically; nothing is sent off this device.</p>`;
+ <p class="brief-note" style="margin:12px 0 0">Refreshes daily when you open or return to AMP. Coaching stays on this device.</p>`;
 }
 function refreshDailyCoach(){
  if(document.hidden||ui.page!=='home')return;
+ const at=new Date(),day=iso(at);
+ if(homeDayRendered!==day&&!ui.modal&&!ui.restoreBusy&&!$('#achievementDialog').open){
+  render();
+ }
  const card=$('#dailyCoach');if(!card)return;
- const content=dailyCoachView();
+ const content=dailyCoachView(at);
  if(card.ampCoachContent!==content){card.ampCoachContent=content;card.innerHTML=content;}
 }
 function homeView(){const p=propertyStats(),todayChecks=checkCount(today()),adminAction=app.cases.filter(c=>c.status==='action').length,pending=app.cases.filter(c=>c.status==='waiting').length,goalDone=app.goals.filter(g=>g.steps&&g.steps.length&&g.steps.every(s=>s.done)).length,goalsN=app.goals.length;const modules=[{key:'property',name:'Property',desc:property.properties.length?`${property.properties.length} properties · ${money(p.equity)} estimated equity`:'Manage your properties and finances',ic:'building',icClass:'cream'},{key:'discipline',name:'Discipline',desc:`${todayChecks}/${app.habits.length} habits checked today`,ic:'calendarCheck',icClass:'blue'},{key:'admin',name:'Life Admin',desc:`${adminAction} need action · ${pending} waiting`,ic:'folder',icClass:'purple'},{key:'goals',name:'Goals',desc:`${goalDone} of ${goalsN} journeys completed`,ic:'target',icClass:'rose'}];const cases=app.cases.filter(c=>c.status==='action'||c.status==='scheduled').sort((a,b)=>(a.due||'9999').localeCompare(b.due||'9999')).slice(0,3);return `<section class="welcome-hero"><div><span class="eyebrow">YOUR PERSONAL COMMAND CENTRE</span><h1>${profile.displayName?`Welcome home,<br>${E(profile.displayName)}.`:`Everything moving.<br>One place.`}</h1>${profile.status?`<p class="profile-status">${E(profile.status)}</p>`:''}<p>Your properties, habits, life admin and personal journeys — organised around you.</p><button class="hero-profile-link" data-action="profile">${I('edit')} ${profile.displayName||profile.avatarPhotoId?'Edit profile':'Make it yours'}</button>${profileError?'<p class="profile-read-error">Your saved profile could not be read. It has been kept for recovery.</p>':''}</div>${profile.avatarPhotoId?`<button class="hero-avatar-button" data-action="profile" aria-label="Edit your profile">${avatarMarkup('profile-avatar-hero')}</button>`:`<div class="hero-decoration" aria-hidden="true"><span></span></div>`}</section>${plannerView()}<section class="card planner-card" id="dailyCoach" aria-label="Daily coach">${dailyCoachView()}</section><div class="section-top"><div><h2>Your workspace</h2><p class="brief-note">Four spaces. One seamless system.</p></div></div><div class="module-grid">${modules.map(m=>`<button class="module-card" data-page="${m.key}"><span class="arrow-corner">${I('upRight')}</span><span class="round-icon ${m.icClass}">${I(m.ic)}</span><span><span class="card-title">${m.name}</span><span class="card-desc" style="display:block">${E(m.desc)}</span></span></button>`).join('')}</div><div class="section-top"><h2>At a glance</h2><span class="muted-label">LIVE FROM YOUR DATA</span></div><div class="metric-grid">${metric('PROPERTY EQUITY',property.properties.length?money(p.equity):'—','Estimated value less debt','building','cream')}${metric('HABITS TODAY',`${todayChecks}/${app.habits.length}`,'Daily check-ins','calendarCheck','blue')}${metric('OPEN ADMIN',String(adminAction),'Cases needing action','folder','purple')}${metric('GOALS ACTIVE',String(app.goals.filter(g=>!g.archived).length),'Journeys you created','target','rose')}</div><div class="section-top"><h2>Next on your radar</h2><button class="section-link" data-page="admin">View Life Admin ${I('arrow')}</button></div><div class="home-bottom"><div class="card"><div class="small-row"><h3 style="margin:0">Admin queue</h3><span class="tag ${adminAction?'amber':'gray'}">${adminAction} to do</span></div>${cases.length?cases.map(c=>`<button class="home-line" style="width:100%;background:none;border-left:0;border-right:0;border-top:0;text-align:left;cursor:pointer" data-action="openCase" data-id="${E(c.id)}"><div><strong class="item-title">${E(c.title)}</strong><div class="line-sub">${E(c.nextAction||'Open case for details')}</div></div><span class="line-right">${c.due?formatDate(c.due,{day:'numeric',month:'short'}):I('chevronR')}</span></button>`).join(''):`<div class="empty-state" style="padding:27px 8px">${I('checkCircle')}<h3>All clear for now</h3><p>Your next admin actions will appear here.</p></div>`}</div><div class="card"><div class="small-row"><h3 style="margin:0">Keep the momentum</h3><span class="tag">${todayChecks} ticks</span></div><div class="home-line"><div><strong class="item-title">Daily discipline</strong><div class="line-sub">Check your habits for today</div></div><button class="icon-btn" data-page="discipline" aria-label="Open discipline">${I('chevronR')}</button></div><div class="home-line"><div><strong class="item-title">Goal journeys</strong><div class="line-sub">Move a checkpoint forward</div></div><button class="icon-btn" data-page="goals" aria-label="Open goals">${I('chevronR')}</button></div></div></div>`}
@@ -310,8 +340,8 @@ case 'addPlannerTask':modalForm('plannerTask');break;
 case 'editPlannerTask':modalForm('plannerTask',{id});break;
 case 'togglePlannerTask':if(plannerWrite(tasks=>{const t=tasks.find(t=>t.id===id);if(!t)throw Error('Task no longer exists.');t.done=!t.done;return tasks}))render();break;
 case 'deletePlannerTask':if(confirm('Remove this task only?')&&plannerWrite(tasks=>tasks.filter(t=>t.id!==id),'Task removed')){closeModal();render()}break;
-case 'plannerDay':ui.plannerDate=iso(addDays(parseDate(plannerDay())||new Date(),dir));render();break;
-case 'plannerToday':ui.plannerDate=today();render();break;
+case 'plannerDay':{const day=iso(addDays(parseDate(plannerDay())||new Date(),dir));ui.plannerDate=day===today()?null:day;render();break;}
+case 'plannerToday':ui.plannerDate=null;render();break;
 case 'profile':modalForm('profile');break;
 case 'badgePoints':modalForm('badgePoints',{id});break;
 case 'chooseAvatar':choosePhoto({kind:'avatar'});break;
@@ -534,6 +564,7 @@ document.addEventListener('input',e=>{if(e.target.closest('#taxForm')){ui.taxDir
 window.addEventListener('beforeunload',e=>{if(ui.taxDirty){e.preventDefault();e.returnValue=''}});
 document.addEventListener('visibilitychange',refreshDailyCoach);
 window.addEventListener('pageshow',refreshDailyCoach);
+window.addEventListener('focus',refreshDailyCoach);
 setInterval(refreshDailyCoach,30000);
 window.addEventListener('hashchange',()=>{const name=location.hash.slice(1);if(pageNames[name]&&name!==ui.page)go(name)});
 // Waiting cases return to the action queue on the day after their follow-up date.
