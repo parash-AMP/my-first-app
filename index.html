@@ -11,7 +11,7 @@
   <link rel="manifest" href="manifest.json">
   <link rel="icon" href="icon.svg" type="image/svg+xml">
   <link rel="apple-touch-icon" href="icon-192.png">
-  <link rel="stylesheet" href="styles.css?v=20261203-property1">
+  <link rel="stylesheet" href="styles.css?v=20261213-sound1">
   <title>AMP — Personal Space</title>
 </head>
 <body>
@@ -25,7 +25,7 @@
     <div class="workspace">
       <header class="topbar">
         <div class="top-left"><button class="mobile-brand" data-page="home" aria-label="Go to dashboard">a<span>·</span></button><div class="page-identity"><span id="breadcrumb" class="tiny-overline">AMP / OVERVIEW</span><span id="topTitle">Your space</span></div></div>
-        <div class="top-right"><span class="today-date" id="todayDate"></span><button class="profile-utility" id="profileButton" data-action="profile" aria-label="Your profile" title="Your profile"></button><button class="round-utility" data-action="backup" aria-label="Backup and settings" title="Backup and privacy"><span id="settingsIcon"></span></button></div>
+        <div class="top-right"><span class="today-date" id="todayDate"></span><button type="button" class="round-utility soundtrack-utility" id="ampSoundtrack" aria-pressed="false" aria-label="Play soundtrack" title="Play soundtrack"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 18V5l12-2v13M9 9l12-2"/><ellipse cx="6" cy="18" rx="3" ry="2"/><ellipse cx="18" cy="16" rx="3" ry="2"/><path class="soundtrack-muted" d="M3 3l18 18" stroke-width="2.4"/></svg></button><button class="profile-utility" id="profileButton" data-action="profile" aria-label="Your profile" title="Your profile"></button><button class="round-utility" data-action="backup" aria-label="Backup and settings" title="Backup and privacy"><span id="settingsIcon"></span></button></div>
       </header>
       <main id="main" tabindex="-1" aria-live="polite"></main>
       <nav id="mobileNav" class="bottom-nav" aria-label="Main navigation"></nav>
@@ -44,6 +44,7 @@
   <script defer src="backup.js?v=20261203-property1"></script>
   <script defer src="enrichment.js?v=20261203-property1"></script>
   <script defer src="calendar-sync.js?v=20261203-property1"></script>
+  <script defer src="soundtrack.js?v=20261213-sound1"></script>
   <script defer src="app.js?v=20261213-dailycoach8"></script>
 </body>
 </html>
