@@ -20,10 +20,7 @@ function launch(muted = false) {
     constructor() { stats.contexts++; this.state = 'suspended'; }
     addEventListener() {}
     async resume() { this.state = 'running'; }
-    createBuffer(c, length) {
-      stats.buffer = new Float32Array(length);
-      return {getChannelData:() => stats.buffer};
-    }
+    async decodeAudioData(data) { stats.decoded = data.byteLength; return {}; }
     createBufferSource() {
       return {connect:gain=>gain, disconnect(){}, start(){stats.starts++;},stop(){stats.stops++;}};
     }
@@ -32,10 +29,10 @@ function launch(muted = false) {
     }
   }
   const window = {...target(),AudioContext: Audio};
-  vm.runInNewContext(code,{window,document,navigator:{},localStorage:{getItem:k => store.get(k),setItem:(k,v)=>store.set(k,v)}});
+  vm.runInNewContext(code,{window,document,navigator:{},fetch:async path => { assert.equal(path,'./locked-in.mp3'); return {ok:true,arrayBuffer:async()=>new ArrayBuffer(250)}; },localStorage:{getItem:k => store.get(k),setItem:(k,v)=>store.set(k,v)}});
   return {button, document, attrs, store, stats, window};
 }
-test('blocked startup waits for a real tap; the original loop is audible and has headroom', async () => {
+test('blocked startup waits for a real tap; the selected audio file is decoded', async () => {
   const s = launch();
   assert.equal(s.stats.contexts, 0);
   s.document.fire('click',{isTrusted:false});
@@ -44,9 +41,7 @@ test('blocked startup waits for a real tap; the original loop is audible and has
   await tick();
   assert.equal(s.stats.starts, 1);
   assert.equal(s.attrs['aria-label'], 'Mute soundtrack');
-  const peak = s.stats.buffer.reduce((v,a)=>Math.max(v,Math.abs(a)),0);
-  assert.ok(peak > .2 && peak < 1, peak);
-  assert.ok(Math.abs(s.stats.buffer.at(-1)-s.stats.buffer[0]) < .03);
+  assert.equal(s.stats.decoded,250);
   s.document.fire('click',{isTrusted:true});
   await tick();
   assert.equal(s.stats.starts, 1);
