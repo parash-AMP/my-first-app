@@ -675,3 +675,14 @@ test('completed habits stop getting called out and date-only goal targets still 
  assert.doesNotMatch(html,/without a check-in/);
  assertLegacyUnchanged(h);
 });
+
+test('personal coaching uses configured profile and relevant local goal names without writing records',()=>{
+ const initial=fixture();
+ initial.app.goals=[{id:'g',name:'Specialist portfolio',due:'2026-12-12',steps:[{name:'Draft evidence entry',done:false}]}];
+ const h=harness({initialRecords:initial,existingProfile:{version:1,displayName:'Sam Example',status:'',avatarPhotoId:'',propertyPhotos:{}},currentDate:'2026-12-13T10:00:00Z'});
+ const html=h.elements.get('#main').innerHTML;
+ assert.match(html,/Straight talk:<\/strong> Sam,/);
+ assert.match(html,/Attack plan:<\/strong> Open the portfolio.*first three bullets/);
+ assertLegacyUnchanged(h);
+ assert.equal(h.writes.length,0);
+});
