@@ -173,3 +173,6 @@ html[data-look=graphite]{
 [data-look="graphite"] .welcome-hero .profile-read-error{color:var(--warning)}
 [data-look="graphite"] .planner-row.is-done .planner-check::before,[data-look="graphite"] .planner-row.is-done .planner-node{background:#6ba888}
 [data-look="graphite"] .planner-row.is-done .planner-check svg{color:#10231a}
+[data-look="graphite"] .item-card{background:var(--paper);border-color:var(--border);color:var(--ink)}
+[data-look="graphite"] .item-card:hover{border-color:#697454}
+[data-look="graphite"] .property-photo-card figcaption{background:var(--paper);color:var(--dim);border-color:var(--border)}
