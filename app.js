@@ -194,7 +194,7 @@ function withSpecificMove(result,move){return move?{...result,next:move}:result}
 function overdueCoach(item,day){
  const days=coachDaysLate(day,item.date), name='“'+item.title+'”';
  const age=name+' is '+days+' day'+(days===1?'':'s')+' overdue. ';
- if(days>=7)return {callout:age+'Keeping it open without a plan is not working. Stop defending a plan that didn’t deliver. Decide today: do it, change it, or cut it.',next:'Give '+name+' one concrete action and a real start time today, or take it off the plan.'};
+ if(days>=7)return {callout:age+'Keeping it open without a plan is not working. You set the target. Why are you still missing it? Are you doing the work or just talking about it? Stop moving the date. Start moving the work.',next:'Set a five-minute timer. Start the smallest real step on '+name+' today, or make an explicit decision to change the plan.'};
  if(days>=4)return {callout:age+'The current plan isn’t getting this done. Don’t run a losing play again. Make the action smaller or cut it.',next:'Block five minutes today for the smallest useful part of '+name+'.'};
  if(days>=2)return {callout:age+'It’s still open. Don’t roll it forward unchanged. Name the blocker and deal with it.',next:'Start '+name+' for five minutes at your next free slot. If blocked, name what you need.'};
  return {callout:age+'It’s still open. Make a fresh plan. Putting it off isn’t a decision.',next:'If '+name+' still matters, start it for five minutes or choose a new time.'};
@@ -210,7 +210,7 @@ function habitCoach(habits,checks,now){
  const open=tracked.filter(h=>!checked(day,h)).map(h=>({h,gap:recent.findIndex(d=>checked(d,h))}));
  open.sort((a,b)=>b.gap-a.gap);
  const {h,gap}=open[0],name='“'+h.name+'”';
- const audit=gap>=4?name+' has '+gap+' days without a check-in since the last one. Stop defending a setup that isn’t working. Cut the effort, change the cue, and restart.':
+ const audit=gap>=4?name+' has '+gap+' days without a check-in since the last one. You put it on the list because it matters. What are you waiting for? Prove it with one real rep, not another promise.':
   gap>=2?name+' has '+gap+' days without a check-in. More promises won’t fix it. Change when or where you start.':
   gap===1?name+' wasn’t checked in yesterday. Stop leaving today to chance.':
   name+' isn’t checked in today. The scoreboard doesn’t count intentions.';
@@ -227,7 +227,7 @@ function goalCoach(active,upcoming,day){
  const name='“'+g.name+'”', done=g.steps.filter(s=>s?.done===true).length;
  const days=due?coachDaysLate(day,due):null;
  const date=days===null?' No goal target date set.':days>0?' Target is '+days+' day'+(days===1?'':'s')+' past due.':days===0?' Target is due today.':' '+(-days)+' day'+(days===-1?'':'s')+' until the target.';
- const status=days>0?' Deadline missed. Stop carrying a target with no backup plan. Pick the next checkpoint and give it a start time.':!step?' No checkpoint, no execution. Turn the target into one measurable action.':' Next checkpoint: “'+step.s.name+'”.';
+ const status=days>0?' Deadline missed. The gap between what you planned and what you logged isn’t closing by itself. Name the blocker. Pick one checkpoint. Give it a start time.':!step?' No checkpoint, no execution. Turn the target into one measurable action.':' Next checkpoint: “'+step.s.name+'”.';
  return {text:name+': '+done+' of '+g.steps.length+' checkpoints complete.'+date+status,next:(step&&coachSpecificMove(step.s.name,g.name))||(step?'Take five minutes at your next real opening to start “'+step.s.name+'”.':'Write one measurable checkpoint for '+name+' and give it a date.'),urgent:days!==null&&days>=0};
 }
 function validCoachDate(date){return typeof date==='string'&&parseDate(date)&&iso(parseDate(date))===date}
