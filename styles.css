@@ -94,3 +94,7 @@
  min-height:1.2em;
  text-align:left;
 }
+
+/* Soundtrack control uses the existing header utility layout. */
+.soundtrack-utility[hidden]{display:none}.soundtrack-utility[aria-pressed=true] .soundtrack-muted{display:none}.soundtrack-utility[aria-pressed=true]{background:#def3e9;color:#155b46}
+@media(max-width:375px){.top-right:has(.soundtrack-utility){gap:5px}.soundtrack-utility{width:34px;height:34px}}
