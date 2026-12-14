@@ -18,7 +18,52 @@
     return {...clone(item), status:'review', note:[item.note, 'Existing inputs kept; review this source before applying any change.'].filter(Boolean).join(' ')};
   }
 
-  function mergeMissing(current, validatedBackup) {
+  // This narrow format cannot be applied with the destructive full-restore control.
+  const MORTGAGE_FORMAT = 'amp-mortgage-details-v1';
+  const dateValid = x => typeof x === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(x) &&
+    !Number.isNaN(Date.parse(x+'T00:00:00Z')) && new Date(x+'T00:00:00Z').toISOString().slice(0,10) === x;
+  const amountValid = x => typeof x === 'number' && Number.isFinite(x) && x >= 0;
+  const normalizeLender = x => String(x??'').toLowerCase().replace(/[^a-z0-9]/g,'').replace(/^birminghammidshires$/,'bmsolutions');
+  function mergeMortgageDetails(current, incoming) {
+    assert(incoming?.format===MORTGAGE_FORMAT && Array.isArray(incoming.properties) &&
+      incoming.properties.length > 0 && incoming.properties.length <= 100, 'Invalid mortgage details file');
+    const seen = new Set(), selected = [];
+    for (const row of incoming.properties) {
+      assert(object(row) && typeof row.id==='string' && row.id.length > 0 && row.id.length <= 100 &&
+        !seen.has(row.id) && typeof row.lender==='string' && row.lender.trim() && row.lender.length<=100 &&
+        object(row.model), 'Invalid mortgage details or duplicate property');
+      seen.add(row.id);
+      const clean = {id:row.id,lender:row.lender,model:{}}, m = row.model;
+      for (const key of ['rate','baseBalance','monthlyPayment']) {
+        if (m[key]===undefined) continue;
+        assert(amountValid(m[key]) && (key!=='rate'||m[key]<=100), 'Invalid mortgage amount or rate');
+        clean.model[key]=m[key];
+      }
+      for (const key of ['baseDate','fixedEnd']) {
+        if (m[key]===undefined) continue;
+        assert(dateValid(m[key]) && (key!=='baseDate'||Date.parse(m[key])<=Date.now()), 'Invalid mortgage date');
+        clean.model[key]=m[key];
+      }
+      assert((m.baseDate!==undefined)===(m.baseBalance!==undefined), 'Provide the statement date and balance together');
+      if (object(row.documentEvidence)) {
+        const x=row.documentEvidence;
+        const limited=y=>typeof y==='string'?y.slice(0,1200):'';
+        clean.documentEvidence={summary:limited(x.summary),warning:limited(x.warning),sources:[]};
+        if (Array.isArray(x.sources)) for(const source of x.sources.slice(0,10)) {
+          try {
+            if(!object(source))continue;
+            const u=new URL(source.url);
+            if(u.protocol==='https:' && u.hostname==='mail.google.com')
+              clean.documentEvidence.sources.push({url:u.href,date:limited(source.date).slice(0,100)});
+          } catch {}
+        }
+      }
+      selected.push(clean);
+    }
+    return mergeMissing(current,{property:{properties:selected},tax:{years:{}}},true);
+  }
+
+  function mergeMissing(current, validatedBackup, mortgageOnly=false) {
     assert(object(current?.property) && Array.isArray(current.property.properties) && object(current?.tax) && object(current.tax.years), 'Current device records could not be read');
     assert(Array.isArray(validatedBackup?.property?.properties) && object(validatedBackup?.tax?.years), 'Invalid enrichment backup');
     const property = clone(current.property), tax = clone(current.tax);
@@ -26,6 +71,9 @@
     for (const donor of validatedBackup.property.properties) {
       const target = property.properties.find(record => record.id === donor.id);
       if (!target) { report.propertiesSkipped++; continue; }
+      if(mortgageOnly && !empty(target.lender) && normalizeLender(target.lender)!==normalizeLender(donor.lender)){
+        report.propertiesSkipped++;continue;
+      }
       report.propertiesMatched++;
       for (const key of ['address','lender']) {
         if (empty(target[key]) && !empty(donor[key])) { target[key] = clone(donor[key]); report.propertyFieldsFilled++; }
@@ -37,6 +85,28 @@
           if (key === 'rate' && target.model.rateNeedsConfirmation !== true) {
             target.model.rateNeedsConfirmation = true; report.reviewFlagsSet++;
           }
+        }
+      }
+      if(mortgageOnly && (object(target.model)||empty(target.model))){
+        const existing=target.model||{}, incoming=donor.model;
+        // Never graft a snapshot onto a different date, balance or mortgage rate.
+        const agrees=(key, numeric=false)=>empty(existing[key]) || incoming[key]===undefined ||
+          (numeric ? Number(existing[key])===incoming[key] : existing[key]===incoming[key]);
+        const sameLoan=agrees('rate',true)&&agrees('fixedEnd');
+        const sameSnapshot=agrees('baseDate')&&agrees('baseBalance',true);
+        const fields=[];
+        if(sameLoan && sameSnapshot && incoming.baseDate!==undefined)fields.push('baseDate','baseBalance');
+        if(sameLoan && sameSnapshot && incoming.monthlyPayment!==undefined)fields.push('monthlyPayment');
+        let added=false;
+        for(const key of fields)if(empty(existing[key])){
+          if(!object(target.model))target.model={};
+          target.model[key]=incoming[key];
+          report.propertyFieldsFilled++;
+          added=true;
+        }
+        if(added && target.model.rateNeedsConfirmation!==true){
+          target.model.rateNeedsConfirmation=true;
+          report.reviewFlagsSet++;
         }
       }
       if ((empty(target.documentEvidence) || (Array.isArray(target.documentEvidence) && target.documentEvidence.length === 0)) && !empty(donor.documentEvidence)) {
@@ -135,5 +205,5 @@
     }
     return {changed:true,writtenKeys:changed.map(name => storageKeys[name]),report:result.report};
   }
-  return Object.freeze({mergeMissing,persistMissing,recoveryKey:RECOVERY_KEY});
+  return Object.freeze({mergeMissing,mergeMortgageDetails,persistMissing,recoveryKey:RECOVERY_KEY,mortgageFormat:MORTGAGE_FORMAT});
 });
