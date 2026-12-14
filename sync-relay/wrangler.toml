@@ -1,0 +1,16 @@
+name = "amp-private-sync"
+main = "worker.mjs"
+compatibility_date = "2026-12-14"
+workers_dev = true
+preview_urls = false
+
+[vars]
+AMP_ORIGIN = "https://parash-amp.github.io"
+
+[[durable_objects.bindings]]
+name = "SNAPSHOTS"
+class_name = "AmpSnapshots"
+
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["AmpSnapshots"]
