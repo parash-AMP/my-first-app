@@ -696,3 +696,45 @@ test('daily coach schedules local midnight and refreshes then without a focus or
  assertLegacyUnchanged(h);
  assert.equal(h.writes.length,0);
 });
+
+test('the competitive quote and straight talk rotate at local midnight even on identical empty days',()=>{
+ const initial=fixture();
+ initial.app.tasks=[];initial.app.goals=[];initial.app.habits=[];initial.app.checks={};
+ const h=harness({initialRecords:initial,currentDate:'2026-12-14T00:00:01Z'});
+ const extract=html=>({quote:html.match(/class="coach-quote"[\s\S]*?<p>(.*?)<\/p>/)?.[1],talk:html.match(/Straight talk:<\/strong> (.*?)<\/p>/)?.[1]});
+ const first=extract(h.elements.get('#main').innerHTML);
+ assert.equal(first.quote,'“Be so consistent that the scoreboard does the talking.”');
+ h.runCoachAt('2026-12-14T18:30:00Z','focus');
+ assert.deepEqual(extract(h.elements.get('#dailyCoach').innerHTML),first);
+ const quotes=new Set([first.quote]);
+ let previous=first.talk;
+ for(let d=15;d<=27;d++){
+  h.runMidnightAt('2026-12-'+d+'T00:00:00Z');
+  const html=h.elements.get('#dailyCoach').innerHTML, current=extract(html);
+  assert.match(html,/Nothing is scheduled for today yet/);
+  assert.ok(current.quote && current.talk);
+  assert.notEqual(current.talk,previous);
+  quotes.add(current.quote);
+  previous=current.talk;
+ }
+ assert.equal(quotes.size,14);
+ assertLegacyUnchanged(h);
+ assert.equal(h.writes.length,0);
+ assert.equal(h.dbWrites.length,0);
+});
+
+test('an overdue item stays the focus while the competitive wording changes and the next move remains specific',()=>{
+ const initial=fixture();
+ initial.app.tasks=[{id:'rotation',title:'Draft portfolio entry',date:'2026-12-04',time:'09:00',duration:15,done:false}];
+ const h=harness({initialRecords:initial,currentDate:'2026-12-14T16:00:00Z'});
+ const first=h.elements.get('#main').innerHTML;
+ assert.match(first,/Draft portfolio entry” is 10 days overdue.*You set the fucking target/);
+ assert.match(first,/Attack plan:<\/strong> Open the portfolio/);
+ h.runMidnightAt('2026-12-15T00:00:00Z');
+ const second=h.elements.get('#dailyCoach').innerHTML;
+ assert.match(second,/Draft portfolio entry” is 11 days overdue.*Cross out the version/);
+ assert.match(second,/Attack plan:<\/strong> Open the portfolio/);
+ assertLegacyUnchanged(h);
+ assert.equal(h.writes.length,0);
+ assert.equal(h.dbWrites.length,0);
+});

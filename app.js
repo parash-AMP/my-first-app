@@ -203,13 +203,67 @@ function coachSpecificMove(...labels){
  return '';
 }
 function withSpecificMove(result,move){return move?{...result,next:move}:result}
+// Rotate by local calendar day, without a stored seed or network request.
+const coachStart='2026-12-14';
+function coachPick(day, options){
+ const offset=coachDaysLate(day,coachStart);
+ return options[((offset%options.length)+options.length)%options.length];
+}
+const coachQuotes=[
+ 'Be so consistent that the scoreboard does the talking.',
+ 'Attention goes to the announcement. Respect stays with the finish.',
+ 'Don’t ask to be ranked higher. Put up numbers they have to reckon with.',
+ 'Make your old personal best your new baseline.',
+ 'Work before the room is watching. Give them something worth watching later.',
+ 'A title gets you in the room. Results decide if you stay.',
+ 'Give your best hours to the work that changes your position.',
+ 'A good month earns attention. Repeating it earns a reputation.',
+ 'Stop auditioning for respect. Stack proof.',
+ 'When the standard goes up, your calendar should change before your bio does.',
+ 'Don’t protect the image. Protect the work that earns it.',
+ 'A lead is a responsibility, not a victory lap.',
+ 'You don’t need a louder promise. You need a better scoreboard.',
+ 'Make the work speak first. Let the status show up last.'
+];
 function overdueCoach(item,day){
  const days=coachDaysLate(day,item.date), name='“'+item.title+'”';
  const age=name+' is '+days+' day'+(days===1?'':'s')+' overdue. ';
- if(days>=7)return {callout:age+'Keeping it open without a plan is not working. You set the fucking target. Are you doing the work or just talking about it? Stop giving yourself credit for intending to start. Do the work or change the plan. Don’t bullshit yourself about which one you chose.',next:'Set a five-minute timer. Start the smallest real step on '+name+' today, or make an explicit decision to change the plan.'};
- if(days>=4)return {callout:age+'The current plan isn’t getting this done. Don’t run a losing play again. Make the action smaller or cut it.',next:'Block five minutes today for the smallest useful part of '+name+'.'};
- if(days>=2)return {callout:age+'It’s still open. Don’t roll it forward unchanged. Name the blocker and deal with it.',next:'Start '+name+' for five minutes at your next free slot. If blocked, name what you need.'};
- return {callout:age+'It’s still open. Make a fresh plan. Putting it off isn’t a decision.',next:'If '+name+' still matters, start it for five minutes or choose a new time.'};
+ if(days>=7)return {callout:age+'Keeping it open without a plan is not working. '+coachPick(day,[
+  'You set the fucking target. Are you doing the work or just talking about it? Put one real result on the board today.',
+  'An old deadline isn’t a plan. Cross out the version you keep dodging. What can you actually finish today?',
+  'You don’t get points for refusing to quit on paper. Do the damn first step, or make the call to drop it.',
+  'If someone inspected the work right now, what would they see? Build one piece you can actually show.',
+  'What have you been putting ahead of it? Make the trade-off explicit instead of pretending everything is a priority.',
+  'Stop bullshitting yourself with a fresh date and the same setup. Protect the first five minutes or cut the task.',
+  'This is where your standards show. Commit to a smaller result and finish it, or stop claiming it’s on the plan.'
+ ]),next:'Set a five-minute timer. Start the smallest real step on '+name+' today, or make an explicit decision to change the plan.'};
+ if(days>=4)return {callout:age+'The current plan isn’t getting this done. '+coachPick(day,[
+  'Don’t run a losing play again. Make the action smaller or cut it.',
+  'Name the bottleneck. Fix that before you spend another day waiting for momentum.',
+  'Stop measuring how long it’s been on the list. Decide what piece could be finished today.',
+  'If the time slot keeps failing, change the time slot. Don’t put the same plan back on the board.',
+  'Hold the target steady if it still matters. Shrink the first step until you can actually start.',
+  'Pick one thing you need to remove from your path, then make the first move.',
+  'It’s either a priority or it isn’t. Look at your calendar and settle the argument.'
+ ]),next:'Block five minutes today for the smallest useful part of '+name+'.'};
+ if(days>=2)return {callout:age+'Don’t roll it forward unchanged. '+coachPick(day,[
+  'Name the blocker and deal with it.',
+  'Put it before something optional today and see if that changes the result.',
+  'Write down the first action you can do without waiting on anyone else.',
+  'A new date is useless if you carry over the same obstacle. Deal with the obstacle first.',
+  'If the job is too big for the gap you have, cut it into one workable piece.',
+  'Make the starting point obvious enough that you can get to it without another planning session.',
+  'Set one clear finish line for today. Not the whole thing, just the next piece you can prove is done.'
+ ]),next:'Start '+name+' for five minutes at your next free slot. If blocked, name what you need.'};
+ return {callout:age+'Make a fresh plan. '+coachPick(day,[
+  'Putting it off isn’t a decision.',
+  'Pick a time you can actually protect, not the first empty slot you see.',
+  'Set out what you’ll need before the next start time.',
+  'Decide what finishing the first piece looks like before you begin.',
+  'Check whether it still earns a place on today’s list.',
+  'Put the first two minutes on the calendar. Starting is the thing you need to make easier.',
+  'Change one thing about how you’ll start, not just when.'
+ ]),next:'If '+name+' still matters, start it for five minutes or choose a new time.'};
 }
 function habitCoach(habits,checks,now){
  const tracked=habits.filter(h=>h&&typeof h.name==='string'&&h.name.trim()&&h.id!=null);
@@ -245,7 +299,7 @@ function goalCoach(active,upcoming,day){
 function validCoachDate(date){return typeof date==='string'&&parseDate(date)&&iso(parseDate(date))===date}
 // Daily Coach is a read-only view of existing tasks, habits and goal checkpoints.
 function dailyCoachModel(tasks,goals,habits,checks,now){
- const day=iso(now);
+ const day=iso(now),quote=coachPick(day,coachQuotes);
  const clock=String(now.getHours()).padStart(2,'0')+':'+String(now.getMinutes()).padStart(2,'0');
  const forDay=tasks.filter(t=>t.date===day);
  const done=forDay.filter(t=>t.done===true);
@@ -269,8 +323,48 @@ function dailyCoachModel(tasks,goals,habits,checks,now){
  const taskCount=done.length+' of '+forDay.length+' tasks on today’s plan are checked off.';
  let win=done.length?taskCount+' You followed through on “'+done[0].title+'”.':forDay.length?taskCount:'Nothing is scheduled for today yet.';
  if(logged.length)win+=' Goal progress: you marked “'+logged[0].s.name+'” complete'+(logged.length>1?' plus '+(logged.length-1)+' more checkpoint'+(logged.length===2?'':'s'):'')+'.';
- if(oldest)return {day,win,habit,goal,...withSpecificMove(overdueCoach(oldest,day),coachSpecificMove(oldest.title,oldest.goal))};
- let callout=late.length?late.length+(late.length===1?' task is':' tasks are')+' past the scheduled start and still open. Pick one to act on; move the rest if the plan changed.':goalDue?'A goal deadline is today and “'+first.s.name+'” is still open. Decide the next step rather than carrying it silently.':open.length?'Protect the next start time. Do the next task before adding another.':forDay.length?'You cleared today’s list. Check whether the next goal step has a time.':'An empty plan isn’t a failed day. Give one meaningful action a time.';
+ if(oldest)return {day,win,habit,goal,quote,...withSpecificMove(overdueCoach(oldest,day),coachSpecificMove(oldest.title,oldest.goal))};
+ const callout=late.length?late.length+(late.length===1?' task is':' tasks are')+' past the scheduled start and still open. '+coachPick(day,[
+  'Pick one to act on; move the rest if the plan changed.',
+  'Use the time you still have. Don’t spend it arguing with the time you missed.',
+  'A missed start is a signal. Move the slot or remove the obstacle before it happens again.',
+  'Rescue one task instead of rushing the lot.',
+  'Pick the one that still changes the outcome. The rest can wait for an honest new time.',
+  'Forget the perfect schedule. What useful piece fits in the next real gap?',
+  'Don’t call the day a write-off. Close one loop while there’s still time.'
+ ]):goalDue?'A goal deadline is today and “'+first.s.name+'” is still open. '+coachPick(day,[
+  'Define the smallest piece you can put your name on today.',
+  'Protect the next opening and put it ahead of optional work.',
+  'If the target won’t fit today, make the trade-off explicit. Don’t let the deadline decide for you.',
+  'Audit what’s left. Start on the part that controls the outcome.',
+  'Pick a result you can finish and show. Not another hour of getting ready.',
+  'Get the first useful piece out of your head and onto the page.',
+  'Make your next action so specific you can tell whether you did it.'
+ ]):open.length?coachPick(day,[
+  'Your next slot has a job. Get what you need ready now so you can start on time.',
+  'Put your first planned task ahead of the first distraction you know will show up.',
+  'There’s a start time on the board. Arrive ready, not still deciding what to do.',
+  'Protect the next start time. Do the next task before adding another.',
+  'Set one visible finish line for the next task. Give yourself something to count.',
+  'If your next slot slips, reset it on purpose. Don’t let it disappear into the day.',
+  'Stop adding to the plan. Make the first committed slot count.'
+ ]):forDay.length?coachPick(day,[
+  'You cleared today’s list. Keep a little margin instead of filling it to look busy.',
+  'The list is clear. If you want to keep momentum, set up tomorrow’s first move.',
+  'Done and logged. Notice what made it work before you repeat the day.',
+  'You closed the loop. Check whether the next goal step has a start time.',
+  'Take the win. A finished day doesn’t need a bonus sprint to count.',
+  'You finished what you planned. Keep that standard without chasing extra boxes.',
+  'The list is clear. Leave your next start easier than you found it.'
+ ]):coachPick(day,[
+  'Nothing is scheduled yet. Put your best available slot behind one thing that matters.',
+  'An empty plan isn’t a failed day. Give one meaningful action a time.',
+  'Don’t wait until the day is crowded. Claim one slot for the work you’d otherwise put off.',
+  'Pick a real finish line, not a day full of busywork.',
+  'Set one job for the next free slot and keep it small enough to finish.',
+  'Give today one measurable win. Decide what it is before the phone gets a vote.',
+  'Leave the calendar lighter if you need to. But decide what would make today count.'
+ ]);
  let next;
  if(late.length)next=coachSpecificMove(late[0].title)||'If you have five minutes now, start “'+late[0].title+'”. If not, pick a new time.';
  else if(goalDue)next=coachSpecificMove(first.s.name,first.g.name)||'If you get a clear five-minute slot today, make a start on “'+first.s.name+'” for “'+first.g.name+'”.';
@@ -290,13 +384,14 @@ function dailyCoachModel(tasks,goals,habits,checks,now){
   ];
   next=prompts[now.getDay()];
  }
- return {day,win,habit,goal,callout,next};
+ return {day,win,habit,goal,quote,callout,next};
 }
 function dailyCoachView(now=new Date()){
  if(loadErrors.includes('habits, goals or Life Admin')||!plannerListValid(app))return '<p class="private-caution">Saved progress could not be read. Coaching is paused; your records were left unchanged by the coach.</p>';
  const m=dailyCoachModel(plannerTasks(),app.goals,app.habits,app.checks,now);
  const firstName=profile.displayName?.trim().split(/\s+/)[0]||'';
  return `<div class="planner-heading"><h2>${I('target')} Daily coach</h2><time class="brief-note" datetime="${m.day}">${E(formatDate(m.day,{weekday:'short',day:'numeric',month:'short'}))}</time></div>
+ <blockquote class="coach-quote"><span>Competitive edge</span><p>“${E(m.quote)}”</p></blockquote>
  <p style="margin:12px 0 0;overflow-wrap:anywhere"><strong>Credit earned:</strong> ${E(m.win)}</p>
  <p style="margin:8px 0 0;overflow-wrap:anywhere"><strong>Straight talk:</strong> ${E((firstName?firstName+', ':'')+m.callout)}</p>
  <p style="margin:8px 0 0;overflow-wrap:anywhere"><strong>Habit score:</strong> ${E(m.habit.text)}</p>
