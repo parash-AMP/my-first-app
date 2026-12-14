@@ -161,3 +161,28 @@ test('dedicated mortgage document does not pair a new baseline with a different 
  missing.property.properties[0].model={};
  assert.throws(()=>environment(missing).api.mergeMortgageDetails(missing,{...incoming,properties:[{id:'p',lender:'Latest lender',model:{baseBalance:12}}]}),/date and balance together/);
 });
+
+test('valuation reference and property type add missing fields without changing growth or existing valuation estimates',()=>{
+ const current=fixture();
+ const p=current.property.properties[0];
+ p.model={rate:'5.2',rateNeedsConfirmation:false,growth:'0',baseValue:310000};
+ const from={format:'amp-mortgage-details-v1',properties:[{id:'p',lender:'Latest lender',model:{},valuation:{
+  value:306000,date:'2025-01-02',label:'Example lender offer',propertyType:'semi-detached',url:'https://mail.google.com/mail/u/0/#all/example'
+ }}]};
+ const result=environment(current).api.mergeMortgageDetails(current,from);
+ const r=result.property.properties[0];
+ assert.equal(r.value,p.value);
+ assert.equal(r.model.baseValue,310000);
+ assert.equal(r.model.valueDate,undefined);
+ assert.equal(r.model.growth,'0');
+ assert.equal(r.model.rateNeedsConfirmation,false);
+ assert.equal(r.model.propertyType,'semi-detached');
+ assert.deepEqual(r.valuationReference,{value:306000,date:'2025-01-02',label:'Example lender offer',url:'https://mail.google.com/mail/u/0/#all/example'});
+ const fresh=fixture();
+ fresh.property.properties[0].model={};
+ const fp=environment(fresh).api.mergeMortgageDetails(fresh,from).property.properties[0];
+ assert.equal(fp.model.baseValue,306000);
+ assert.equal(fp.model.valueDate,'2025-01-02');
+ assert.equal(fp.model.growth,undefined);
+ assert.equal(fp.model.rateNeedsConfirmation,undefined);
+});
