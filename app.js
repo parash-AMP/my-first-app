@@ -127,18 +127,21 @@ loadAchievements();reconcileAchievements();
 function header(){const now=new Date();$('#todayDate').textContent=new Intl.DateTimeFormat('en-GB',{weekday:'short',day:'numeric',month:'short'}).format(now);$('#breadcrumb').textContent='AMP / '+ui.page.toUpperCase();$('#topTitle').textContent=pageNames[ui.page]||'Dashboard';$('#settingsIcon').innerHTML=I('settings');$('#profileButton').innerHTML=avatarMarkup('profile-avatar-small');const nav=Object.keys(pageNames);$('#desktopNav').innerHTML=nav.map(p=>`<button class="side-item ${ui.page===p?'active':''}" data-page="${p}" ${ui.page===p?'aria-current="page"':''}>${I(pageIcons[p])}<span>${pageNames[p]}</span></button>`).join('');$('#mobileNav').innerHTML=nav.map(p=>`<button class="nav-item ${ui.page===p?'active':''}" data-page="${p}" ${ui.page===p?'aria-current="page"':''}>${I(pageIcons[p])}<span>${p==='home'?'Home':p==='discipline'?'Habits':p==='admin'?'Admin':pageNames[p]}</span></button>`).join('')}
 function go(p){if(ui.restoreBusy)return toast('Wait for the current backup operation to finish.');if(ui.taxDirty&&!confirm('Leave without saving your tax changes?'))return;ui.taxDirty=false;ui.taxOpen=false;ui.page=pageNames[p]?p:'home';ui.caseId=null;ui.goalId=null;ui.propertyId=null;history.replaceState(null,'','#'+ui.page);render();window.scrollTo({top:0,behavior:'smooth'})}
 let homeDayRendered='';
-function render(){header();if(ui.page==='home')homeDayRendered=today();let html=ui.page==='home'?homeView():ui.page==='property'?propertyView():ui.page==='discipline'?disciplineView():ui.page==='admin'?adminView():goalsView();$('#main').innerHTML=`<div class="page">${loadErrors.length?`<p class="private-caution">Some existing ${E(loadErrors.join(" and "))} data could not be read. Saving is blocked to protect it. Keep this browser data and seek recovery help.</p>`:""}${html}<p class="footer-note">AMP · Made for your own rhythm. Data is stored in this browser, not in your GitHub repository.</p><div id="wealthRibbon" class="wealth-ribbon" hidden></div></div>`;if(ui.page==='admin'&&ui.caseId)renderAttachments(ui.caseId);renderPhotos();renderWealthRibbon()}
+function render(){header();if(ui.page==='home')homeDayRendered=today();let html=ui.page==='home'?homeView():ui.page==='property'?propertyView():ui.page==='discipline'?disciplineView():ui.page==='admin'?adminView():goalsView();$('#main').innerHTML=`<div class="page">${loadErrors.length?`<p class="private-caution">Some existing ${E(loadErrors.join(" and "))} data could not be read. Saving is blocked to protect it. Keep this browser data and seek recovery help.</p>`:""}${html}${wealthFooterNote()}<div id="wealthRibbon" class="wealth-ribbon" hidden></div></div>`;if(ui.page==='admin'&&ui.caseId)renderAttachments(ui.caseId);renderPhotos();renderWealthRibbon()}
 // The glass tab bar can render an inert root view without committing navigation.
 window.AMPGlassPreview = page => {
  const state={...ui,caseId:null,goalId:null,propertyId:null,taxOpen:false};
+ let content;
  switch(page){
-  case 'home': return homeView();
-  case 'property': return propertyView(state);
-  case 'discipline': return disciplineView();
-  case 'admin': return adminView(state);
-  case 'goals': return goalsView(state);
+  case 'home': content=homeView();break;
+  case 'property': content=propertyView(state);break;
+  case 'discipline': content=disciplineView();break;
+  case 'admin': content=adminView(state);break;
+  case 'goals': content=goalsView(state);break;
   default: return '';
  }
+ const road=wealthRibbonMarkup(page);
+ return content+wealthFooterNote()+(road?`<div class="wealth-ribbon">${road}</div>`:'');
 };
 // This goal includes property equity and retained earnings the owner enters, not gross pay.
 const WEALTH_TARGET=1000000, WEALTH_MAX_INPUT=1000000000;
@@ -155,16 +158,24 @@ function wealthSnapshot(){
  return {annualSalary:settings.annualSalary??null,paySavings:settings.paySavings??null,propertyEquity:totals.equity,
    worth,progress,left:Math.max(0,WEALTH_TARGET-worth)};
 }
+function wealthRibbonMarkup(page){
+ const s=wealthSnapshot();if(!s)return '';
+ const pages=Object.keys(pageNames), index=Math.max(0,pages.indexOf(page));
+ const step=WEALTH_TARGET/pages.length, floor=index*step, ceiling=(index+1)*step;
+ const percentText=s.progress===100?'100%':s.progress>0&&s.progress<.1?'<0.1%':(Math.floor(s.progress*10)/10).toFixed(1).replace(/\.0$/,'')+'%';
+ const fill=Math.min(100,Math.max(0,Math.floor((s.worth-floor)/step*10000)/100));
+ const short=x=>x===WEALTH_TARGET?'£1m':x===0?'£0':'£'+(x/1000)+'k';
+ const range=short(floor)+'–'+short(ceiling);
+ const label=money(s.worth)+' tracked towards £1 million; this page shows '+range;
+ const edge=index===0?'start':index===pages.length-1?'end':'middle';
+ return `<button type="button" class="wealth-ribbon-button" data-action="wealthRoad" aria-label="Road to £1 Million: ${E(label)}. View or update."><span><span class="wealth-ribbon-title">Road to £1 Million</span><small class="wealth-ribbon-range">${index+1}/${pages.length} · ${E(range)}</small></span><span class="wealth-ribbon-value">${E(money(s.worth))} <span aria-hidden="true">·</span> ${E(percentText)}</span></button><div class="wealth-ribbon-track" data-wealth-edge="${edge}" role="progressbar" aria-label="Net-worth goal, section ${index+1} of ${pages.length}" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${fill}" aria-valuetext="${E(label)}"><span style="width:${fill}%"></span></div>`;
+}
+const wealthFooterNote=()=>'<p class="footer-note">AMP · Made for your own rhythm. Data is stored in this browser, not in your GitHub repository.</p>';
 function renderWealthRibbon(){
  const strip=$('#wealthRibbon');if(!strip)return;
- const s=wealthSnapshot();
- if(!s){strip.hidden=true;return;}
- const percentText=s.progress===100?'100%':s.progress>0&&s.progress<.1?'<0.1%':(Math.floor(s.progress*10)/10).toFixed(1).replace(/\.0$/,'')+'%';
- const rounded=Math.floor(s.progress*100)/100;
- const label=money(s.worth)+' tracked towards £1 million';
- const markup=`<button type="button" class="wealth-ribbon-button" data-action="wealthRoad" aria-label="Road to £1 Million: ${E(label)}. View or update."><span class="wealth-ribbon-title">Road to £1 Million</span><span class="wealth-ribbon-value">${E(money(s.worth))} <span aria-hidden="true">·</span> ${E(percentText)}</span></button><div class="wealth-ribbon-track" role="progressbar" aria-label="Tracked net worth goal" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${rounded}" aria-valuetext="${E(label)}"><span style="width:${rounded}%"></span></div>`;
+ const markup=wealthRibbonMarkup(ui.page);
  if(strip.wealthRibbonContent!==markup){strip.innerHTML=markup;strip.wealthRibbonContent=markup;}
- strip.hidden=false;
+ strip.hidden=!markup;
 }
 function saveWealthRoad(values){
  if(loadErrors.length||!wealthValid(app.wealthRoad))throw Error('Existing records could not be read. Nothing was saved.');

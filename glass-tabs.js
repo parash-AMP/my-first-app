@@ -8,7 +8,7 @@
   function tabs() { return Array.from(bar.querySelectorAll('button[data-page]')); }
   const main = document.getElementById('main');
   const topbar = document.querySelector('.topbar');
-  let deck = null, panels, settleTimer, frame = 0;
+  let deck = null, panels, settleTimer, frame = 0, alignFooter = false;
   function clearDeck() {
     if (frame) cancelAnimationFrame(frame);
     frame = 0;
@@ -26,6 +26,11 @@
     // Keep the outgoing page exactly where it was scrolled to.
     copy.style.transform = 'translate3d(0,' + offset + 'px,0)';
     panel.append(copy);
+  }
+  function footerIsInView() {
+    const r = document.getElementById('wealthRibbon')?.getBoundingClientRect();
+    return !!r?.height && r.top >= (topbar?.getBoundingClientRect().bottom ?? 0) &&
+      r.bottom <= bar.getBoundingClientRect().top + 2;
   }
   function makePanel(index, original) {
     if (panels.has(index)) return;
@@ -47,6 +52,10 @@
       el.removeAttribute('id');
     }
     deck.append(panel);
+    if(alignFooter && index !== original){
+      const page=panel.firstElementChild;
+      if(page) page.style.transform='translate3d(0,'+Math.min(0,deck.clientHeight-page.offsetHeight)+'px,0)';
+    }
     panels.set(index,panel);
   }
   function showDeck(place, original) {
@@ -112,6 +121,7 @@
     suppressClick = null;
     if (event.pointerType === 'mouse' || gesture) return;
     clearDeck();
+    alignFooter = footerIsInView();
     const original = Math.max(0,tabs().findIndex(item => item.classList.contains('active')));
     gesture = {id:event.pointerId, x:event.clientX, y:event.clientY, dragging:false,original};
   });
@@ -142,7 +152,7 @@
       suppressClick = {x:event.clientX,y:event.clientY};
       if (next && next.index !== original) next.target.click();
       const actual = Math.max(0,tabs().findIndex(item => item.classList.contains('active')));
-      if (actual !== original && deck) window.scrollTo({top:0,behavior:'instant'});
+      if (actual !== original && (deck || alignFooter)) window.scrollTo({top:alignFooter?(document.scrollingElement?.scrollHeight||0):0,behavior:'instant'});
       if (next && next.index !== original && actual === original) clearDeck();
       else settleDeck(actual,original);
     }
