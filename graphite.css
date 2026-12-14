@@ -306,3 +306,32 @@ html[data-look=graphite]{
   .glass-page-panel [data-glass-preview-id="dailyCoach"]{border-top:3px solid var(--accent);padding-top:15px}
   .glass-page-deck[data-settling] .glass-page-panel{transition:transform 210ms cubic-bezier(.2,.72,.24,1)}
 }
+
+/* Daily Coach: short original daily quote, set apart from the logged assessment. */
+.coach-quote {
+ margin:10px 0 12px;
+ padding:11px 13px;
+ border:1px solid #71884c67;
+ border-left:3px solid var(--accent);
+ border-radius:12px;
+ background:linear-gradient(116deg,#344125,#2a3323);
+ color:var(--ink);
+}
+.coach-quote>span {
+ display:block;
+ margin-bottom:4px;
+ color:var(--accent);
+ font-size:9px;
+ line-height:1.2;
+ font-weight:760;
+ letter-spacing:.13em;
+ text-transform:uppercase;
+}
+#dailyCoach .coach-quote p,.coach-quote p {
+ margin:0;
+ color:var(--ink);
+ font-size:15px;
+ font-weight:660;
+ line-height:1.42;
+ letter-spacing:-.016em;
+}
