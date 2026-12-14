@@ -336,14 +336,12 @@ html[data-look=graphite]{
  letter-spacing:-.016em;
 }
 
-/* A quiet, shared goal indicator; it is not part of the scrolling route content. */
+/* A quiet shared goal at the end of each scrollable page, not in tab navigation. */
 #wealthRibbon[hidden]{display:none}
 #wealthRibbon{
- position:fixed;
- z-index:19;
- left:max(260px,calc((100vw + 244px - 960px)/2));
- right:max(16px,calc((100vw - 244px - 960px)/2));
- bottom:12px;
+ width:min(100%,540px);
+ margin:10px auto 0;
+ scroll-margin-bottom:85px;
  padding:0 10px 6px;
  color:var(--soft-ink);
  background:#1e2128;
@@ -368,14 +366,6 @@ html[data-look=graphite]{
 .wealth-ribbon-track{height:3px;border-radius:12px;background:#69718055;overflow:hidden}
 .wealth-ribbon-track>span{display:block;height:100%;border-radius:inherit;background:#badd88;transition:width .22s ease}
 .wealth-breakdown{padding:12px 15px;margin:0 0 14px}
-@media(max-width:760px){
- #wealthRibbon{
-  left:max(15px,env(safe-area-inset-left,0px));
-  right:max(15px,env(safe-area-inset-right,0px));
-  bottom:calc(75px + env(safe-area-inset-bottom,0px));
- }
- #main .page{padding-bottom:calc(150px + env(safe-area-inset-bottom,0px))}
-}
 @media(prefers-reduced-motion:reduce){.wealth-ribbon-track>span{transition:none}}
 @media(prefers-reduced-transparency:reduce){
  #wealthRibbon{background:#20242c;backdrop-filter:none;-webkit-backdrop-filter:none}
