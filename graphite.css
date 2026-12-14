@@ -337,8 +337,8 @@ html[data-look=graphite]{
 }
 
 /* A quiet shared goal at the end of each scrollable page, not in tab navigation. */
-#wealthRibbon[hidden]{display:none}
-#wealthRibbon{
+.wealth-ribbon[hidden]{display:none}
+.wealth-ribbon{
  width:min(100%,540px);
  margin:10px auto 0;
  scroll-margin-bottom:85px;
@@ -350,7 +350,7 @@ html[data-look=graphite]{
  box-shadow:0 5px 20px #0b0c1060;
 }
 @supports (backdrop-filter:blur(1px)) or (-webkit-backdrop-filter:blur(1px)){
- #wealthRibbon{
+ .wealth-ribbon{
   background:#20242cdd;
   backdrop-filter:blur(13px);
   -webkit-backdrop-filter:blur(13px);
@@ -368,5 +368,17 @@ html[data-look=graphite]{
 .wealth-breakdown{padding:12px 15px;margin:0 0 14px}
 @media(prefers-reduced-motion:reduce){.wealth-ribbon-track>span{transition:none}}
 @media(prefers-reduced-transparency:reduce){
- #wealthRibbon{background:#20242c;backdrop-filter:none;-webkit-backdrop-filter:none}
+ .wealth-ribbon{background:#20242c;backdrop-filter:none;-webkit-backdrop-filter:none}
+}
+
+.wealth-ribbon-button{min-height:32px}
+.wealth-ribbon-range{display:block;font-size:9px;color:var(--dim);line-height:1.15;font-weight:580;margin-top:2px}
+.wealth-ribbon-track[data-wealth-edge="start"],
+.wealth-ribbon-track[data-wealth-edge="start"]>span{border-radius:3px 0 0 3px}
+.wealth-ribbon-track[data-wealth-edge="middle"],
+.wealth-ribbon-track[data-wealth-edge="middle"]>span{border-radius:0}
+.wealth-ribbon-track[data-wealth-edge="end"],
+.wealth-ribbon-track[data-wealth-edge="end"]>span{border-radius:0 3px 3px 0}
+@media(max-width:760px){
+ .glass-page-deck .wealth-ribbon-track{margin-inline:-34px}
 }
