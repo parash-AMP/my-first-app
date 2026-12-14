@@ -127,7 +127,7 @@ loadAchievements();reconcileAchievements();
 function header(){const now=new Date();$('#todayDate').textContent=new Intl.DateTimeFormat('en-GB',{weekday:'short',day:'numeric',month:'short'}).format(now);$('#breadcrumb').textContent='AMP / '+ui.page.toUpperCase();$('#topTitle').textContent=pageNames[ui.page]||'Dashboard';$('#settingsIcon').innerHTML=I('settings');$('#profileButton').innerHTML=avatarMarkup('profile-avatar-small');const nav=Object.keys(pageNames);$('#desktopNav').innerHTML=nav.map(p=>`<button class="side-item ${ui.page===p?'active':''}" data-page="${p}" ${ui.page===p?'aria-current="page"':''}>${I(pageIcons[p])}<span>${pageNames[p]}</span></button>`).join('');$('#mobileNav').innerHTML=nav.map(p=>`<button class="nav-item ${ui.page===p?'active':''}" data-page="${p}" ${ui.page===p?'aria-current="page"':''}>${I(pageIcons[p])}<span>${p==='home'?'Home':p==='discipline'?'Habits':p==='admin'?'Admin':pageNames[p]}</span></button>`).join('')}
 function go(p){if(ui.restoreBusy)return toast('Wait for the current backup operation to finish.');if(ui.taxDirty&&!confirm('Leave without saving your tax changes?'))return;ui.taxDirty=false;ui.taxOpen=false;ui.page=pageNames[p]?p:'home';ui.caseId=null;ui.goalId=null;ui.propertyId=null;history.replaceState(null,'','#'+ui.page);render();window.scrollTo({top:0,behavior:'smooth'})}
 let homeDayRendered='';
-function render(){header();if(ui.page==='home')homeDayRendered=today();let html=ui.page==='home'?homeView():ui.page==='property'?propertyView():ui.page==='discipline'?disciplineView():ui.page==='admin'?adminView():goalsView();$('#main').innerHTML=`<div class="page">${loadErrors.length?`<p class="private-caution">Some existing ${E(loadErrors.join(" and "))} data could not be read. Saving is blocked to protect it. Keep this browser data and seek recovery help.</p>`:""}${html}<p class="footer-note">AMP · Made for your own rhythm. Data is stored in this browser, not in your GitHub repository.</p></div>`;if(ui.page==='admin'&&ui.caseId)renderAttachments(ui.caseId);renderPhotos()}
+function render(){header();if(ui.page==='home')homeDayRendered=today();let html=ui.page==='home'?homeView():ui.page==='property'?propertyView():ui.page==='discipline'?disciplineView():ui.page==='admin'?adminView():goalsView();$('#main').innerHTML=`<div class="page">${loadErrors.length?`<p class="private-caution">Some existing ${E(loadErrors.join(" and "))} data could not be read. Saving is blocked to protect it. Keep this browser data and seek recovery help.</p>`:""}${html}<p class="footer-note">AMP · Made for your own rhythm. Data is stored in this browser, not in your GitHub repository.</p></div>`;if(ui.page==='admin'&&ui.caseId)renderAttachments(ui.caseId);renderPhotos();renderWealthRibbon()}
 // The glass tab bar can render an inert root view without committing navigation.
 window.AMPGlassPreview = page => {
  const state={...ui,caseId:null,goalId:null,propertyId:null,taxOpen:false};
@@ -140,6 +140,50 @@ window.AMPGlassPreview = page => {
   default: return '';
  }
 };
+// This goal includes property equity and retained earnings the owner enters, not gross pay.
+const WEALTH_TARGET=1000000, WEALTH_MAX_INPUT=1000000000;
+const wealthAmount=x=>typeof x==='number'&&Number.isFinite(x)&&x>=0&&x<=WEALTH_MAX_INPUT;
+const wealthValid=entry=>entry===undefined || (entry && typeof entry==='object' && !Array.isArray(entry) &&
+  ['annualSalary','paySavings'].every(key=>entry[key]===undefined||entry[key]===null||wealthAmount(entry[key])));
+function wealthSnapshot(){
+ if(loadErrors.length||!wealthValid(app.wealthRoad))return null;
+ const totals=propertyStats(),settings=app.wealthRoad||{};
+ const paySavings=settings.paySavings??0;
+ const worth=totals.equity+paySavings;
+ if(!Number.isFinite(worth))return null;
+ const progress=Math.min(100,Math.max(0,worth/WEALTH_TARGET*100));
+ return {annualSalary:settings.annualSalary??null,paySavings:settings.paySavings??null,propertyEquity:totals.equity,
+   worth,progress,left:Math.max(0,WEALTH_TARGET-worth)};
+}
+function renderWealthRibbon(){
+ const strip=$('#wealthRibbon');if(!strip)return;
+ const s=wealthSnapshot();
+ if(!s){strip.hidden=true;return;}
+ const percentText=s.progress===100?'100%':s.progress>0&&s.progress<.1?'<0.1%':(Math.floor(s.progress*10)/10).toFixed(1).replace(/\.0$/,'')+'%';
+ const rounded=Math.floor(s.progress*100)/100;
+ const label=money(s.worth)+' tracked towards £1 million';
+ const markup=`<button type="button" class="wealth-ribbon-button" data-action="wealthRoad" aria-label="Road to £1 Million: ${E(label)}. View or update."><span class="wealth-ribbon-title">Road to £1 Million</span><span class="wealth-ribbon-value">${E(money(s.worth))} <span aria-hidden="true">·</span> ${E(percentText)}</span></button><div class="wealth-ribbon-track" role="progressbar" aria-label="Tracked net worth goal" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${rounded}" aria-valuetext="${E(label)}"><span style="width:${rounded}%"></span></div>`;
+ if(strip.wealthRibbonContent!==markup){strip.innerHTML=markup;strip.wealthRibbonContent=markup;}
+ strip.hidden=false;
+}
+function saveWealthRoad(values){
+ if(loadErrors.length||!wealthValid(app.wealthRoad))throw Error('Existing records could not be read. Nothing was saved.');
+ if(!wealthValid(values))throw Error('Enter a valid amount of £0 or more.');
+ const raw=localStorage.getItem(AMP_KEY), current=raw===null?app:JSON.parse(raw);
+ if(raw!==null&&JSON.stringify(current)!==JSON.stringify(app))throw Error('Records changed in another tab. Reopen AMP and retry.');
+ if(!wealthValid(current.wealthRoad))throw Error('Existing goal settings could not be read.');
+ const next={...current,wealthRoad:{...(current.wealthRoad||{}),...values}};
+ if(localStorage.getItem(AMP_KEY)!==raw)throw Error('Records changed. Please retry.');
+ localStorage.setItem(AMP_KEY,JSON.stringify(next));
+ app=next;
+}
+function submitWealthRoad(data){
+ const amount=value=>value===''?null:Number(value);
+ try{
+  saveWealthRoad({annualSalary:amount(data.annualSalary),paySavings:amount(data.paySavings)});
+  closeModal();renderWealthRibbon();toast('Net-worth settings saved on this device.');
+ }catch(e){toast('Net-worth settings not saved: '+e.message);}
+}
 const metric=(label,value,note='',ic='chart',icClass='')=>`<div class="card metric-card"><div class="round-icon ${icClass}">${I(ic)}</div><span class="muted-label">${E(label)}</span><div class="metric-value">${E(value)}</div>${note?`<div class="metric-note">${E(note)}</div>`:''}</div>`;
 const cta=(label,act,extra='')=>`<button class="action-btn" data-action="${act}" ${extra}>${I('plus')} ${E(label)}</button>`;
 // Planner data is optional and is only created when a task is saved.
@@ -400,7 +444,9 @@ function dailyCoachView(now=new Date()){
  <p class="brief-note" style="margin:12px 0 0">New assessment at local midnight while AMP is active, or when you reopen it. Coaching stays on this device.</p>`;
 }
 function refreshDailyCoach(){
- if(document.hidden||ui.page!=='home')return;
+ if(document.hidden)return;
+ renderWealthRibbon();
+ if(ui.page!=='home')return;
  const at=new Date(),day=iso(at);
  if(homeDayRendered!==day&&!ui.modal&&!ui.restoreBusy&&!$('#achievementDialog').open){
   render();
@@ -488,6 +534,17 @@ case 'step':title=step?'Edit checkpoint':'New checkpoint';body=`<div class="form
 case 'habit':{const h=app.habits.find(h=>h.id===payload.id);title=h?'Edit habit':'Add habit';body=`<div class="form-grid"><div class="form-field wide">${field('Habit name','name','text',h?.name||'','required maxlength="60"')}</div>${choose('Accent colour','color',[['#32835f','Evergreen'],['#6d9bd8','Sky blue'],['#ad8bd0','Lavender'],['#d4a667','Sunshine'],['#d4838c','Rose']],h?.color||'#32835f')}</div>`;submit=h?'Save habit':'Add habit';break}
 case 'habits':title='Manage your habits';form=false;body=`<p class="brief-note">Choose only the habits that matter to you. Renaming or removing a habit is entirely up to you.</p><div class="item-list">${app.habits.map(h=>`<div class="item-card small-row"><div class="text-icon"><span class="dot" style="background:${E(h.color||'#32835f')}"></span><strong>${E(h.name)}</strong></div><div class="pill-row"><button class="icon-btn mini-btn" data-action="editHabit" data-id="${E(h.id)}" aria-label="Edit ${E(h.name)}">${I('edit')}</button><button class="icon-btn mini-btn" data-action="deleteHabit" data-id="${E(h.id)}" aria-label="Delete ${E(h.name)}">${I('trash')}</button></div></div>`).join('')}</div><div class="action-area"><button class="action-btn" data-action="addHabit">${I('plus')} Add habit</button></div>`;break;
 case 'property':title=p?'Edit property':'New property';body=`<div class="form-grid"><div class="form-field wide">${field('Property nickname','name','text',p?.name||'','required maxlength="70"')}</div>${field('Estimated value (£)','value','number',p?.value??'','required min="0" step="0.01"')}${field('Outstanding mortgage (£)','mortgage','number',p?.mortgage??'','required min="0" step="0.01"')}${field('Monthly rent (£)','rent','number',p?.rent??'','required min="0" step="0.01"')}${field('Monthly mortgage payment (£)','payment','number',p?.payment??'','required min="0" step="0.01"')}</div>`;submit=p?'Save property':'Add property';break;
+case 'wealthRoad':{
+ title='Road to £1 Million';
+ const view=wealthSnapshot();
+ if(!view){form=false;body='<p class="private-caution">The goal is paused because the saved figures could not be read. No entries have been changed.</p>';break;}
+ const row=(key,value)=>`<div class="home-line"><span class="brief-note">${key}</span><strong>${E(money(value))}</strong></div>`;
+ body=`<div class="card wealth-breakdown">${row('Property equity',view.propertyEquity)}${row('Savings kept from employment',view.paySavings??0)}${row('Tracked net worth',view.worth)}${row('Left to £1 million',view.left)}</div>
+ <p class="brief-note">Property equity uses the values and mortgage balances in AMP, including projections where enabled. This tracker doesn’t include other assets or debts. Don’t count money already put into the properties again as savings.</p>
+ <div class="form-grid"><div class="form-field wide">${field('Annual gross employment income (£)','annualSalary','number',view.annualSalary??'','min="0" max="1000000000" step="0.01" inputmode="decimal"')}<small class="brief-note">Income is shown here but not added to net worth.</small></div>
+ <div class="form-field wide">${field('Savings from employment you still hold (£)','paySavings','number',view.paySavings??'','min="0" max="1000000000" step="0.01" inputmode="decimal"')}<small class="brief-note">Enter the current amount, not your monthly wage or the amount you plan to save.</small></div></div>`;
+ submit='Save';break;
+}
 case 'model':{title='Mortgage & valuation settings';let m=p?.model||{};body=`<p class="brief-note">Optional inputs. These projections are mathematical estimates, not live lender or valuation data.</p>${validValuationReference(p?.valuationReference)?`<div class="info-pop"><strong>${E(p.valuationReference.label)}: ${money(p.valuationReference.value)} · ${E(formatDate(p.valuationReference.date))}</strong><p>Use this dated reference if you want it as the basis of a projection. Your saved figures change only if you save the form.</p><button class="outline-btn" type="button" data-action="useValuationReference">Use as valuation baseline</button></div>`:''}<div class="form-grid">${field('Mortgage balance on reference date (£)','baseBalance','number',m.baseBalance??'','min="0" step="0.01"')}${field('Balance reference date','baseDate','date',m.baseDate||'')}${field('Annual interest rate (%)','rate','number',m.rate??'','min="0" max="100" step="0.001"')}${field('Regular monthly repayment (£)','monthlyPayment','number',m.monthlyPayment??p?.payment??'','min="0" step="0.01"')}${field('Monthly overpayment (£)','overpayment','number',m.overpayment??'','min="0" step="0.01"')}${field('Fixed-rate expiry','fixedEnd','date',m.fixedEnd||'')}${field('Property value baseline (£)','baseValue','number',m.baseValue??'','min="0" step="0.01"')}${field('Valuation baseline date','valueDate','date',m.valueDate||'')}${field('Assumed annual growth (%)','growth','number',m.growth??'','min="-50" max="50" step="0.1"')}${choose('Property type','propertyType',[['','Not specified'],['detached','Detached'],['semi-detached','Semi-detached'],['terraced','Terraced'],['flat','Flat / maisonette']],m.propertyType||'')}</div>`;submit='Save projections';break}
 case 'transaction':title='Add transaction';body=`<div class="form-grid">${choose('Property','propertyId',property.properties.map(p=>[p.id,p.name]),payload.id||property.properties[0]?.id||'')}${choose('Type','type',[['income','Income'],['expense','Expense']])}${choose('Category','category',['Rent received','Maintenance','Insurance','Council tax','Service charges','Utilities','Other'])}${field('Amount (£)','amount','number','','required min="0.01" step="0.01"')}${field('Date','date','date',today(),'required')}${field('Note','note','text','','maxlength="120"')}</div>`;submit='Add transaction';break;
 case 'case':{title=c?'Edit case':'Create an admin case';let options=[['','None'],...property.properties.map(p=>[p.id,p.name])];body=`<div class="form-grid"><div class="form-field wide">${field('Case title','title','text',c?.title||'','required maxlength="100"')}</div>${choose('Category','category',caseCategories,c?.category||'Other')}${choose('Status','status',Object.entries(caseStatuses),c?.status||'action')}${field('Organisation / contact','organisation','text',c?.organisation||'','maxlength="100"')}${field('Reference (optional)','reference','text',c?.reference||'','maxlength="100"')}${field('Next action','nextAction','text',c?.nextAction||'','maxlength="170"')}${field('Follow-up / deadline','due','date',c?.due||'')}${choose('Related property','propertyId',options,c?.propertyId||payload.propertyId||'')}${area('Background (optional)','description',c?.description)}</div>`;submit=c?'Save case':'Create case';break}
@@ -508,7 +565,7 @@ case 'backup':title='Backup & privacy';form=false;body=`<div class="private-caut
 default:return}
 ui.modal={kind,...payload};$('#modalContent').innerHTML=`<div class="modal-inside"><div class="modal-head"><h2>${E(title)}</h2><button class="modal-close" data-action="closeModal" aria-label="Close">${I('close')}</button></div>${form?`<form id="modalForm" data-form="${E(kind)}">${body}<div class="form-actions"><button class="outline-btn" type="button" data-action="closeModal">Cancel</button><button class="action-btn" type="submit">${I('check')} ${E(submit)}</button></div></form>`:body}</div>`;const m=$('#modal');if(!m.open)m.showModal();if(kind==='profile'){setPhotoBusy(profileBusy);if(profileError)for(const button of $$('#modalForm button:not([data-action="closeModal"])'))button.disabled=true;renderPhotos()}}
 function closeModal(){const m=$('#modal');if(m.open)m.close();ui.modal=null}
-function handleSubmit(event){if(ui.restoreBusy){event.preventDefault();toast('Wait for the current backup operation to finish.');return}if(handleReviewSubmit(event))return;if(handleTaxSubmit(event))return;if(event.target.id!=='modalForm')return;event.preventDefault();const f=event.target,data=Object.fromEntries(new FormData(f).entries()),kind=ui.modal?.kind,id=ui.modal?.id;let message='Saved';if(kind==='profile'){saveProfileDetails(f);return}if(kind==='badgePoints'){saveBadgePoints(f,id);return}if(kind==='plannerTask'){plannerSubmit(data,id);return}if(kind==='calendarSync'){setupCalendar(data);return}switch(kind){
+function handleSubmit(event){if(ui.restoreBusy){event.preventDefault();toast('Wait for the current backup operation to finish.');return}if(handleReviewSubmit(event))return;if(handleTaxSubmit(event))return;if(event.target.id!=='modalForm')return;event.preventDefault();const f=event.target,data=Object.fromEntries(new FormData(f).entries()),kind=ui.modal?.kind,id=ui.modal?.id;let message='Saved';if(kind==='profile'){saveProfileDetails(f);return}if(kind==='badgePoints'){saveBadgePoints(f,id);return}if(kind==='plannerTask'){plannerSubmit(data,id);return}if(kind==='wealthRoad'){submitWealthRoad(data);return}if(kind==='calendarSync'){setupCalendar(data);return}switch(kind){
 case 'goal':{const target=app.goals.find(g=>g.id===id);if(!data.name.trim())return;if(target){Object.assign(target,{name:data.name.trim().slice(0,100),description:data.description.slice(0,1200),due:data.due,related:data.related});message='Goal updated'}else{const g={id:uid(),name:data.name.trim().slice(0,100),description:data.description.slice(0,1200),due:data.due,related:data.related,archived:false,steps:[],createdAt:today()};app.goals.push(g);ui.goalId=g.id;message='Journey created'}break}
 case 'step':{const g=app.goals.find(g=>g.id===id);if(!g||!data.name.trim())return;const s=g.steps.find(s=>s.id===ui.modal.step);if(s){Object.assign(s,{name:data.name.trim().slice(0,130),due:data.due,note:data.note.slice(0,1200)});message='Checkpoint updated'}else{g.steps.push({id:uid(),name:data.name.trim().slice(0,130),due:data.due,note:data.note.slice(0,1200),done:false});message='Checkpoint added'}break}
 case 'habit':{if(!data.name.trim())return;const h=app.habits.find(h=>h.id===id);if(h){h.name=data.name.trim().slice(0,60);h.color=data.color}else app.habits.push({id:uid(),name:data.name.trim().slice(0,60),color:data.color});message='Habit saved';break}
@@ -521,6 +578,7 @@ default:return}
 if(save()){closeModal();render();toast(message)}}
 function mutateAndRender(msg){const saved=save();if(saved)reconcileAchievements({celebrate:true});render();if(msg&&saved)toast(msg);return saved}
 function handleAction(event){if(ui.restoreBusy)return toast('Wait for the current backup operation to finish.');const nav=event.target.closest('[data-page]');if(nav){go(nav.dataset.page);return}const b=event.target.closest('[data-action]');if(!b)return;const act=b.dataset.action,id=b.dataset.id,stepId=b.dataset.step,dir=Number(b.dataset.dir||0);let g,c,p;switch(act){
+case 'wealthRoad':modalForm('wealthRoad');break;
 case 'addPlannerTask':modalForm('plannerTask');break;
 case 'editPlannerTask':modalForm('plannerTask',{id});break;
 case 'togglePlannerTask':if(plannerWrite(tasks=>{const t=tasks.find(t=>t.id===id);if(!t)throw Error('Task no longer exists.');t.done=!t.done;return tasks}))render();break;
@@ -713,6 +771,14 @@ async function importMissing(file){
  try{
   if(loadErrors.length)throw Error('Current records could not be read; no changes were made.');
   const input=JSON.parse(await file.text()), config={app,property,tax};
+  if(input?.format==='amp-wealth-setup-v1'){
+   if(!wealthAmount(input.annualSalary))throw Error('Invalid annual employment income');
+   if(app.wealthRoad?.annualSalary!=null)return toast('Annual income is already set. Use Road to £1 Million to edit it.');
+   if(!confirm('Set annual gross employment income to '+money(input.annualSalary)+'? This won’t change your property records, net worth or recorded savings.'))return;
+   saveWealthRoad({annualSalary:input.annualSalary});
+   closeModal();renderWealthRibbon();toast('Annual income saved on this device.');
+   return;
+  }
   const isMortgage=input?.format===AMPEnrichment.mortgageFormat;
   const result=isMortgage?AMPEnrichment.mergeMortgageDetails(config,input):AMPEnrichment.mergeMissing(config,AMPBackup.validate(input)),r=result.report;
   if(!r.propertyChanged&&!r.taxChanged)return toast('No missing details to add. Your current records were kept.');
@@ -746,6 +812,7 @@ function handleTaxSubmit(event){
 $('#main').addEventListener('click',handleAction);
 $('#desktopNav').addEventListener('click',handleAction);
 $('#mobileNav').addEventListener('click',handleAction);
+$('#wealthRibbon')?.addEventListener('click',handleAction);
 $('.topbar').addEventListener('click',handleAction);
 $('#modal').addEventListener('click',handleAction);
 document.addEventListener('submit',handleSubmit);

@@ -36,6 +36,12 @@
     const app = result.app, property = result.property;
     requireValue(object(app) && object(property), 'Missing AMP records');
     records(app.habits, 'habits'); records(app.goals, 'goals'); records(app.cases, 'cases');
+    if(Object.prototype.hasOwnProperty.call(app,'wealthRoad')){
+      requireValue(object(app.wealthRoad) && ['annualSalary','paySavings'].every(k=>
+        app.wealthRoad[k]===undefined || app.wealthRoad[k]===null ||
+        typeof app.wealthRoad[k]==='number' && Number.isFinite(app.wealthRoad[k]) &&
+        app.wealthRoad[k]>=0 && app.wealthRoad[k]<=1000000000), 'Invalid net-worth goal settings');
+    }
     // Older exports may omit planner tasks.
     if (Object.prototype.hasOwnProperty.call(app,'tasks')) {
       records(app.tasks,'planner tasks');
@@ -253,6 +259,7 @@
       const rawStorage=Object.fromEntries(['app','property','tax','personalization','achievements'].map(name=>[name,{key:keys[name],value:env.localStorage.getItem(keys[name])}]));
       const parseCurrent=(name,fallback)=>rawStorage[name].value===null?fallback:JSON.parse(rawStorage[name].value);
       const records={app:parseCurrent('app',{version:1,habits:[],checks:{},goals:[],cases:[]}),property:parseCurrent('property',{properties:[],transactions:[]}),tax:parseCurrent('tax',{version:1,years:{}}),personalization:parseCurrent('personalization',profileDefaults()),achievements:parseCurrent('achievements',achievementDefaults())};
+      if(!Object.prototype.hasOwnProperty.call(payload.app,'wealthRoad')&&Object.prototype.hasOwnProperty.call(records.app,'wealthRoad'))payload.app.wealthRoad=clone(records.app.wealthRoad);
       if(!Object.prototype.hasOwnProperty.call(payload.app,'tasks')&&Object.prototype.hasOwnProperty.call(records.app,'tasks'))payload.app.tasks=clone(records.app.tasks);
       if(!Object.prototype.hasOwnProperty.call(payload.property,'finance')&&Object.prototype.hasOwnProperty.call(records.property,'finance'))payload.property.finance=clone(records.property.finance);
       const assets=await readAssets(),snapshot={id:'latest',format:'amp-recovery-v2',createdAt:new Date().toISOString(),rawStorage,records,...assets};

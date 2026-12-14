@@ -385,3 +385,18 @@ test('finance imports, mortgage figures and confirmed payroll survive backup and
   malformed.property.finance.rows.push(malformed.property.finance.rows[0]);
   assert.throws(()=>target.api.validate(malformed),/Duplicate finance/);
 });
+
+test('net-worth settings round-trip and backups predating the feature cannot discard them',async()=>{
+ const original=base();
+ original.app.wealthRoad={annualSalary:63000,paySavings:12345.25};
+ const env=environment(original);
+ const exported=await env.api.exportPayload(original);
+ assert.deepEqual(exported.app.wealthRoad,original.app.wealthRoad);
+ const older=structuredClone(exported);
+ delete older.app.wealthRoad;
+ const restored=await env.api.restore(older,{storageKeys:keys});
+ assert.deepEqual(restored.app.wealthRoad,original.app.wealthRoad);
+ const malformed=structuredClone(exported);
+ malformed.app.wealthRoad.paySavings=-100;
+ assert.throws(()=>env.api.validate(malformed),/Invalid net-worth goal settings/);
+});
