@@ -45,6 +45,22 @@
         clean.model[key]=m[key];
       }
       assert((m.baseDate!==undefined)===(m.baseBalance!==undefined), 'Provide the statement date and balance together');
+      if(row.valuation!==undefined){
+        const v=row.valuation, types=['detached','semi-detached','terraced','flat'];
+        assert(object(v) && (v.propertyType===undefined||types.includes(v.propertyType)) &&
+          (v.value===undefined)===(v.date===undefined), 'Invalid valuation details');
+        clean.valuation={};
+        if(v.propertyType!==undefined)clean.valuation.propertyType=v.propertyType;
+        if(v.value!==undefined){
+          assert(amountValid(v.value) && v.value>0 && dateValid(v.date) && Date.parse(v.date)<=Date.now() &&
+            typeof v.label==='string' && v.label.trim() && v.label.length<=140, 'Provide a dated valuation reference');
+          clean.valuation.reference={value:v.value,date:v.date,label:v.label};
+          try{
+            const u=new URL(v.url);
+            if(u.protocol==='https:' && u.hostname==='mail.google.com')clean.valuation.reference.url=u.href;
+          }catch{}
+        }
+      }
       if (object(row.documentEvidence)) {
         const x=row.documentEvidence;
         const limited=y=>typeof y==='string'?y.slice(0,1200):'';
@@ -108,6 +124,25 @@
           target.model.rateNeedsConfirmation=true;
           report.reviewFlagsSet++;
         }
+      }
+      if(mortgageOnly && donor.valuation && (object(target.model)||empty(target.model))){
+        const v=donor.valuation, ref=v.reference;
+        const add=(key,value)=>{
+          if(value===undefined || !empty(target.model?.[key]))return;
+          if(!object(target.model))target.model={};
+          target.model[key]=value;
+          report.propertyFieldsFilled++;
+        };
+        if(ref && empty(target.valuationReference)){
+          target.valuationReference=clone(ref);
+          report.propertyFieldsFilled++;
+        }
+        // A statement value and its date belong together. Leave conflicting existing figures alone.
+        if(ref && (empty(target.model?.baseValue)||Number(target.model.baseValue)===ref.value) &&
+          (empty(target.model?.valueDate)||target.model.valueDate===ref.date)){
+          add('baseValue',ref.value);add('valueDate',ref.date);
+        }
+        add('propertyType',v.propertyType);
       }
       if ((empty(target.documentEvidence) || (Array.isArray(target.documentEvidence) && target.documentEvidence.length === 0)) && !empty(donor.documentEvidence)) {
         const incoming = donor.documentEvidence;
