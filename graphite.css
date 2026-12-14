@@ -276,3 +276,33 @@ html[data-look=graphite]{
     #mobileNav::before {background:#495f32}
   }
 }
+
+@media(max-width:760px){
+  #main[data-glass-cover]{visibility:hidden}
+  .glass-page-deck{
+    position:fixed;
+    z-index:7;
+    top:var(--glass-top);
+    left:var(--glass-left);
+    width:var(--glass-width);
+    bottom:0;
+    isolation:isolate;
+    overflow:hidden;
+    pointer-events:none;
+    -webkit-user-select:none;
+    user-select:none;
+    color:var(--ink);
+    background:var(--bg);
+  }
+  .glass-page-panel{
+    position:absolute;
+    inset:0;
+    overflow:hidden;
+    background:var(--bg);
+    padding-inline:var(--glass-inset,13px);
+    transform:translate3d(calc((var(--panel-index) - var(--glass-place,0)) * 100%),0,0);
+  }
+  .glass-page-panel .page{animation:none}
+  .glass-page-panel [data-glass-preview-id="dailyCoach"]{border-top:3px solid var(--accent);padding-top:15px}
+  .glass-page-deck[data-settling] .glass-page-panel{transition:transform 210ms cubic-bezier(.2,.72,.24,1)}
+}
