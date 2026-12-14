@@ -572,11 +572,12 @@ case 'calendarSync':{
  }
  break;
 }
-case 'backup':title='Backup & privacy';form=false;body=`<div class="private-caution">${I('lock')} AMP records stay in this browser on this device. Optional calendar sync sends only the selected calendar entries. Browser storage is not encrypted. Anyone who has access to this unlocked browser profile may be able to read it.</div><div class="action-area"><button class="outline-btn" data-action="calendarSync">${I('calendar')} Apple Calendar sync</button><button class="action-btn" data-action="exportAll">${I('download')} Export everything</button><button class="outline-btn" data-action="importMissing">${I('upload')} Add missing details</button><button class="outline-btn" data-action="importAll">${I('upload')} Replace everything from backup</button></div><p class="brief-note">Export includes your saved properties, transactions, habits, cases, goals, planner tasks, locally attached documents, tax settings, profile, photos and earned badges. Store the JSON file securely. New backups require this updated app to restore. Add missing details fills empty mortgage and tax fields while keeping newer activity. Replace everything is a full restore that replaces all current AMP data; check the backup before proceeding.</p><div class="action-area"><button class="outline-btn" data-action="exportRecovery">${I('download')} Download pre-restore recovery</button></div><p class="brief-note">Restore validates the backup and keeps a full recovery copy before replacing anything. If there is not enough storage for recovery, it stops. Download and verify an export before any app update.</p><div class="divider"></div><h3>Soundtrack</h3><p class="brief-note" data-audio-selection role="status">Current: Locked In</p><div class="action-area"><button class="outline-btn" type="button" data-audio-import>Choose audio file</button><button class="outline-btn" type="button" data-audio-reset disabled>Restore Locked In</button></div><p class="brief-note">MP3, M4A or WAV, up to 12 MB and 4 minutes. Your file stays on this device and is not included in AMP backups.</p><div class="divider"></div><button class="danger-btn" data-action="eraseAll">${I('trash')} Erase all AMP data on this device</button>`;break;
+case 'deviceSync':case 'deviceSyncStart':case 'deviceSyncJoin':{title='Private device sync';const detail=deviceSyncView(kind);({body,form}=detail);submit=detail.submit||submit;break;}
+case 'backup':title='Backup & privacy';form=false;body=`<div class="private-caution">${I('lock')} AMP records stay on this device unless you turn on Private device sync. Optional calendar sync sends only the selected calendar entries. Browser storage is not encrypted. Anyone who has access to this unlocked browser profile may be able to read it.</div><div class="action-area"><button class="outline-btn" data-action="deviceSync">${I('lock')} Private device sync</button><button class="outline-btn" data-action="calendarSync">${I('calendar')} Apple Calendar sync</button><button class="action-btn" data-action="exportAll">${I('download')} Export everything</button><button class="outline-btn" data-action="importMissing">${I('upload')} Add missing details</button><button class="outline-btn" data-action="importAll">${I('upload')} Replace everything from backup</button></div><p class="brief-note">Export includes your saved properties, transactions, habits, cases, goals, planner tasks, locally attached documents, tax settings, profile, photos and earned badges. Store the JSON file securely. New backups require this updated app to restore. Add missing details fills empty mortgage and tax fields while keeping newer activity. Replace everything is a full restore that replaces all current AMP data; check the backup before proceeding.</p><div class="action-area"><button class="outline-btn" data-action="exportRecovery">${I('download')} Download pre-restore recovery</button></div><p class="brief-note">Restore validates the backup and keeps a full recovery copy before replacing anything. If there is not enough storage for recovery, it stops. Download and verify an export before any app update.</p><div class="divider"></div><h3>Soundtrack</h3><p class="brief-note" data-audio-selection role="status">Current: Locked In</p><div class="action-area"><button class="outline-btn" type="button" data-audio-import>Choose audio file</button><button class="outline-btn" type="button" data-audio-reset disabled>Restore Locked In</button></div><p class="brief-note">MP3, M4A or WAV, up to 12 MB and 4 minutes. Your file stays on this device and is not included in AMP backups.</p><div class="divider"></div><button class="danger-btn" data-action="eraseAll">${I('trash')} Erase all AMP data on this device</button>`;break;
 default:return}
 ui.modal={kind,...payload};$('#modalContent').innerHTML=`<div class="modal-inside"><div class="modal-head"><h2>${E(title)}</h2><button class="modal-close" data-action="closeModal" aria-label="Close">${I('close')}</button></div>${form?`<form id="modalForm" data-form="${E(kind)}">${body}<div class="form-actions"><button class="outline-btn" type="button" data-action="closeModal">Cancel</button><button class="action-btn" type="submit">${I('check')} ${E(submit)}</button></div></form>`:body}</div>`;const m=$('#modal');if(!m.open)m.showModal();if(kind==='profile'){setPhotoBusy(profileBusy);if(profileError)for(const button of $$('#modalForm button:not([data-action="closeModal"])'))button.disabled=true;renderPhotos()}}
 function closeModal(){const m=$('#modal');if(m.open)m.close();ui.modal=null}
-function handleSubmit(event){if(ui.restoreBusy){event.preventDefault();toast('Wait for the current backup operation to finish.');return}if(handleReviewSubmit(event))return;if(handleTaxSubmit(event))return;if(event.target.id!=='modalForm')return;event.preventDefault();const f=event.target,data=Object.fromEntries(new FormData(f).entries()),kind=ui.modal?.kind,id=ui.modal?.id;let message='Saved';if(kind==='profile'){saveProfileDetails(f);return}if(kind==='badgePoints'){saveBadgePoints(f,id);return}if(kind==='plannerTask'){plannerSubmit(data,id);return}if(kind==='wealthRoad'){submitWealthRoad(data);return}if(kind==='calendarSync'){setupCalendar(data);return}switch(kind){
+function handleSubmit(event){if(ui.restoreBusy){event.preventDefault();toast('Wait for the current backup operation to finish.');return}if(handleReviewSubmit(event))return;if(handleTaxSubmit(event))return;if(event.target.id!=='modalForm')return;event.preventDefault();const f=event.target,data=Object.fromEntries(new FormData(f).entries()),kind=ui.modal?.kind,id=ui.modal?.id;let message='Saved';if(kind==='profile'){saveProfileDetails(f);return}if(kind==='badgePoints'){saveBadgePoints(f,id);return}if(kind==='plannerTask'){plannerSubmit(data,id);return}if(kind==='wealthRoad'){submitWealthRoad(data);return}if(kind==='deviceSyncStart'||kind==='deviceSyncJoin'){void runDeviceSync(kind==='deviceSyncStart'?'start':'join',data);return}if(kind==='calendarSync'){setupCalendar(data);return}switch(kind){
 case 'goal':{const target=app.goals.find(g=>g.id===id);if(!data.name.trim())return;if(target){Object.assign(target,{name:data.name.trim().slice(0,100),description:data.description.slice(0,1200),due:data.due,related:data.related});message='Goal updated'}else{const g={id:uid(),name:data.name.trim().slice(0,100),description:data.description.slice(0,1200),due:data.due,related:data.related,archived:false,steps:[],createdAt:today()};app.goals.push(g);ui.goalId=g.id;message='Journey created'}break}
 case 'step':{const g=app.goals.find(g=>g.id===id);if(!g||!data.name.trim())return;const s=g.steps.find(s=>s.id===ui.modal.step);if(s){Object.assign(s,{name:data.name.trim().slice(0,130),due:data.due,note:data.note.slice(0,1200)});message='Checkpoint updated'}else{g.steps.push({id:uid(),name:data.name.trim().slice(0,130),due:data.due,note:data.note.slice(0,1200),done:false});message='Checkpoint added'}break}
 case 'habit':{if(!data.name.trim())return;const h=app.habits.find(h=>h.id===id);if(h){h.name=data.name.trim().slice(0,60);h.color=data.color}else app.habits.push({id:uid(),name:data.name.trim().slice(0,60),color:data.color});message='Habit saved';break}
@@ -606,6 +607,12 @@ case 'openTax':ui.taxOpen=true;ui.taxDirty=false;render();window.scrollTo({top:0
 case 'backTax':if(ui.taxDirty&&!confirm('Leave without saving your tax changes?'))return;ui.taxOpen=false;ui.taxDirty=false;render();break;
 case 'exportRecovery':exportRecovery();break;
 case 'closeModal':closeModal();break;
+case 'deviceSync':case 'deviceSyncStart':case 'deviceSyncJoin':modalForm(act);break;
+case 'deviceSyncNow':void runDeviceSync('manual');break;
+case 'deviceSyncRemote':void runDeviceSync('download');break;
+case 'deviceSyncTake':void runDeviceSync('take');break;
+case 'deviceSyncPair':try{const state=deviceSyncRead();const key=state?syncApi.pairing(state.settings):localStorage.getItem(DEVICE_SYNC_KEY+'-pending');if(key)prompt('Private pairing code. Anyone with this code can access your synced data. Do not send it in chat.',key);}catch(e){toast('Pairing code unavailable.')}break;
+case 'deviceSyncLeave':if(confirm('Disconnect this device? Local and encrypted shared copies will both be kept.')){deviceSyncPause();modalForm('deviceSync');}break;
 case 'backup':modalForm('backup');break;
 case 'calendarSync':modalForm('calendarSync');break;
 case 'syncCalendarNow':calendarSent=null;syncCalendar();break;
@@ -677,10 +684,11 @@ async function docDelete(id){const db=await openDB();if(ui.restoreBusy)throw Err
 async function clearDocs(){const db=await openDB();return new Promise((res,rej)=>{const req=db.transaction('documents','readwrite').objectStore('documents').clear();req.onsuccess=()=>res();req.onerror=()=>rej(req.error)})}
 async function eraseAllData(){
  if(profileBusy||ui.restoreBusy)return toast('Wait for the current photo or backup to finish.');
- if(!confirm('Erase ALL AMP data, including properties, habits, goals, admin cases, tax settings, documents, your profile, photos and badges, and any imported soundtrack? Export a backup first.'))return;
+ if(!confirm('Erase ALL AMP data, including properties, habits, goals, admin cases, tax settings, documents, your profile, photos and badges, and any imported soundtrack? This does not erase a copy on your sync relay. Export a backup first.'))return;
  if(!confirm('Are you certain? This cannot be undone without your exported backup.'))return;
  ui.restoreBusy=true;
  try{
+  deviceSyncPause();localStorage.removeItem(DEVICE_SYNC_KEY+'-pending');
   await window.AMPSoundtrack?.clear();
   const db=await openDB();await new Promise((resolve,reject)=>{const tx=db.transaction(['documents','photos'],'readwrite');tx.oncomplete=resolve;tx.onabort=()=>reject(tx.error||Error('Could not erase documents and photos'));tx.onerror=()=>{};tx.objectStore('documents').clear();tx.objectStore('photos').clear()});
   await AMPBackup.clearRecovery();
@@ -765,6 +773,145 @@ async function disconnectCalendar(){
 }
 window.addEventListener('online',scheduleCalendar);
 window.addEventListener('pageshow',scheduleCalendar);
+const DEVICE_SYNC_KEY='amp-private-device-sync-v1';
+const syncApi=window.AMPPrivateSync;
+const syncKeys={app:AMP_KEY,property:PROPERTY_KEY,tax:TAX_KEY,personalization:AMPProfile.storageKey,achievements:AMPAchievements.storageKey};
+let deviceSyncText='',deviceSyncConflict=false,deviceSyncTimer=null,deviceSyncOtherTab=false;
+function deviceSyncRead(){
+ const raw=localStorage.getItem(DEVICE_SYNC_KEY);if(!raw)return null;
+ const local=JSON.parse(raw), settings=syncApi.config(local.settings);
+ if(!/^[a-f0-9]{64}$/.test(local.seen?.id)||!/^[a-f0-9]{64}$/.test(local.seen?.hash))throw Error('Sync settings are incomplete.');
+ return {settings,seen:local.seen};
+}
+function deviceSyncSave(settings,id,hash){localStorage.setItem(DEVICE_SYNC_KEY,JSON.stringify({settings,seen:{id,hash}}));}
+function deviceSyncPause(){
+ localStorage.removeItem(DEVICE_SYNC_KEY);deviceSyncText='';deviceSyncConflict=false;clearTimeout(deviceSyncTimer);
+}
+function syncStatus(message){deviceSyncText=message;const line=$('#deviceSyncStatus');if(line)line.textContent=message;}
+function deviceSyncView(mode){
+ const state=localStorage.getItem(DEVICE_SYNC_KEY);
+ const pending=localStorage.getItem(DEVICE_SYNC_KEY+'-pending');
+ if(mode==='deviceSyncStart')return {form:true,submit:'Encrypt and start sync',body:`
+  <p>Use this on the iPhone that holds your current records. Export a backup first. The relay receives encrypted records, photos and documents, not the decryption key.</p>
+  ${field('Private relay HTTPS address','syncOrigin','url','','required autocomplete="off"')}
+  ${field('Relay access key','syncAccess','password','','required autocomplete="off" autocapitalize="off" spellcheck="false"')}`};
+ if(mode==='deviceSyncJoin')return {form:true,submit:'Connect and bring data over',body:`
+  <p>Use this on your other device. Any current local records will be replaced only after confirmation and saved to recovery first.</p>
+  ${field('Private pairing code','syncPair','password','','required autocomplete="off" autocapitalize="off" spellcheck="false"')}`};
+ return {form:false,body:`<p id="deviceSyncStatus" role="status">${E(deviceSyncText||(state?'Sync is on for this device.':'Sync is off.'))}</p>
+  <p class="brief-note">Sync checks for changes while AMP is open and online. Your custom soundtrack and Calendar connection stay on this device. Keep your own backup.</p>
+  <div class="action-area">${state?`
+    <button class="action-btn" data-action="deviceSyncNow">Sync now</button>
+    <button class="outline-btn" data-action="deviceSyncPair">Show pairing code</button>
+    <button class="outline-btn" data-action="deviceSyncRemote">Download other copy</button>
+    <button class="outline-btn" data-action="deviceSyncTake">Use other copy on this device</button>
+    <button class="outline-btn" data-action="deviceSyncLeave">Disconnect this device</button>`:`
+    <button class="action-btn" data-action="deviceSyncStart">Start from this device</button>
+    <button class="outline-btn" data-action="deviceSyncJoin">Join from another device</button>${pending?'<button class="outline-btn" data-action="deviceSyncPair">Show pending pairing code</button>':''}`}</div>`};
+}
+async function syncSnapshot(){
+ if(loadErrors.length||profileError||achievementsError)throw Error('Some local records could not be read. Nothing was sent.');
+ return AMPBackup.exportPayload({app,property,tax});
+}
+async function syncApply(payload){
+ const restored=await AMPBackup.restore(AMPBackup.validate(payload),{storageKeys:syncKeys});
+ app=restored.app;property=restored.property;tax=restored.tax;
+ loadProfile();loadAchievements();loadErrors=[];
+ if(ui.propertyId&&!property.properties.some(p=>p.id===ui.propertyId))ui.propertyId=null;
+ if(ui.goalId&&!app.goals.some(g=>g.id===ui.goalId))ui.goalId=null;
+ if(ui.caseId&&!app.cases.some(c=>c.id===ui.caseId))ui.caseId=null;
+ render();scheduleCalendar();
+ return syncApi.fingerprint(await syncSnapshot());
+}
+async function runDeviceSync(kind='auto',data={}){
+ const automatic=kind==='auto';
+ if(!syncApi||!navigator.locks){if(!automatic)toast('Private sync requires a current browser with secure storage and locking.');return;}
+ if(automatic&&(!localStorage.getItem(DEVICE_SYNC_KEY)||document.hidden||ui.modal||$('#achievementDialog').open||deviceSyncConflict))return;
+ if(ui.restoreBusy||profileBusy||ui.taxDirty||deviceSyncOtherTab){if(!automatic)toast(deviceSyncOtherTab?'Close other AMP windows and reopen this one first.':'Finish the open edit or backup first.');return;}
+ await navigator.locks.request('amp-private-device-sync',{ifAvailable:true},async lock=>{
+  if(!lock||ui.restoreBusy||profileBusy||ui.taxDirty||deviceSyncOtherTab||automatic&&(document.hidden||ui.modal||$('#achievementDialog').open))return;
+  ui.restoreBusy=true;
+  try{
+   const current=deviceSyncRead();
+   if(['start','join'].includes(kind)&&current)throw Error('Disconnect this device before pairing it again.');
+   if(kind==='start'){
+    if(!confirm('Start from this device? Its current AMP data will be encrypted here and sent to your private relay.'))return;
+    const settings=syncApi.config({origin:data.syncOrigin.trim(),access:data.syncAccess.trim(),key:syncApi.random()});
+    const channel=syncApi.transport(settings);if(await channel.stat()!==null)throw Error('This relay already has a shared copy. Use its existing pairing code.');
+    const snapshot=await syncSnapshot(),hash=await syncApi.fingerprint(snapshot);
+    // Ensure settings storage works before writing the first remote copy.
+    localStorage.setItem(DEVICE_SYNC_KEY+'-check','1');localStorage.removeItem(DEVICE_SYNC_KEY+'-check');
+    const encrypted=await syncApi.seal(snapshot,settings.key);
+    // Keep the pairing key on this device if saving metadata after upload fails.
+    localStorage.setItem(DEVICE_SYNC_KEY+'-pending',syncApi.pairing(settings));
+    const id=await channel.put(null,encrypted);
+    deviceSyncSave(settings,id,hash);localStorage.removeItem(DEVICE_SYNC_KEY+'-pending');
+    syncStatus('Encrypted copy saved. Show your pairing code to connect the Mac.');
+   }else if(kind==='join'){
+    const settings=syncApi.parsePairing(data.syncPair),channel=syncApi.transport(settings);
+    const remote=await channel.get();if(!remote)throw Error('No shared copy found. Start on the device that holds your data.');
+    const incoming=AMPBackup.validate(await syncApi.open(remote.body,settings.key));
+    if(!confirm('Bring over the paired AMP data? The local copy on this device will be kept as a recovery backup.'))return;
+    const hash=await syncApply(incoming);deviceSyncSave(settings,remote.version,hash);localStorage.removeItem(DEVICE_SYNC_KEY+'-pending');deviceSyncConflict=false;
+    syncStatus('Connected and synced.');
+   }else{
+    if(!current)return;
+    const {settings,seen}=current,channel=syncApi.transport(settings);
+    if(kind==='download'||kind==='take'){
+     const remote=await channel.get();if(!remote)throw Error('No shared copy is available.');
+     const incoming=AMPBackup.validate(await syncApi.open(remote.body,settings.key));
+     if(kind==='download'){
+      downloadBlob(new Blob([JSON.stringify(incoming)],{type:'application/json'}),'AMP-other-device-'+today()+'.json');
+      syncStatus('Other copy downloaded. Keep this file private.');
+     }else{
+      if(!confirm('Use the shared copy on this device? AMP saves a local recovery backup before replacing any records.'))return;
+      deviceSyncSave(settings,remote.version,await syncApply(incoming));deviceSyncConflict=false;syncStatus('Shared copy loaded. The previous local copy is in recovery.');
+     }
+    }else{
+     const remoteID=await channel.stat();
+     const snapshot=await syncSnapshot(), hash=await syncApi.fingerprint(snapshot);
+     const next=syncApi.plan(hash,seen,remoteID);
+     if(next==='conflict'){
+      const notify=!deviceSyncConflict;deviceSyncConflict=true;
+      syncStatus('Both devices changed. Nothing overwritten. Export this copy and download the other copy before resolving.');
+      if(notify)toast('Private sync paused: both devices changed.');
+     }else if(next==='missing'){
+      syncStatus('The shared copy is missing. Local data was kept.');
+      if(!deviceSyncConflict)toast('Private sync paused: shared copy missing.');
+      deviceSyncConflict=true;
+     }else if(next==='push'){
+      const id=await channel.put(seen.id,await syncApi.seal(snapshot,settings.key));deviceSyncSave(settings,id,hash);deviceSyncConflict=false;syncStatus('Latest changes synced.');
+     }else if(next==='pull'){
+      const remote=await channel.get();if(!remote)throw Error('The shared copy disappeared. Local data was kept.');
+      const incoming=AMPBackup.validate(await syncApi.open(remote.body,settings.key));
+      deviceSyncSave(settings,remote.version,await syncApply(incoming));deviceSyncConflict=false;syncStatus('Updated from your other device.');
+     }else if(next==='current'){
+      deviceSyncConflict=false;syncStatus('Both copies are up to date.');
+     }
+    }
+   }
+   if(kind==='start'||kind==='join')modalForm('deviceSync');
+   if(!automatic)toast(deviceSyncText);
+  }catch(err){
+    syncStatus('Sync stopped: '+err.message);
+    if(!automatic)toast(deviceSyncText);
+  }finally{ui.restoreBusy=false;}
+ });
+}
+function scheduleDeviceSync(){
+ if(!localStorage.getItem(DEVICE_SYNC_KEY))return;
+ clearTimeout(deviceSyncTimer);deviceSyncTimer=setTimeout(()=>void runDeviceSync(),2500);
+}
+window.addEventListener('storage',e=>{
+ if([DEVICE_SYNC_KEY,...Object.values(syncKeys)].includes(e.key)||e.key===null){deviceSyncOtherTab=true;syncStatus('Sync paused. Close other AMP windows and reopen this one.');}
+});
+for(const evt of ['online','pageshow','focus'])window.addEventListener(evt,scheduleDeviceSync);
+document.addEventListener('visibilitychange',scheduleDeviceSync);
+document.addEventListener('click',scheduleDeviceSync);
+document.addEventListener('submit',scheduleDeviceSync);
+document.addEventListener('change',scheduleDeviceSync);
+setInterval(()=>{if(!document.hidden&&localStorage.getItem(DEVICE_SYNC_KEY))void runDeviceSync();},30000);
+
 async function fileToDataURL(file){return new Promise((res,rej)=>{const r=new FileReader();r.onload=()=>res(r.result);r.onerror=()=>rej(r.error);r.readAsDataURL(file)})}
 async function exportAll(){if(profileBusy||ui.restoreBusy)return toast('Wait for the current photo or backup to finish.');ui.restoreBusy=true;try{if(loadErrors.length)throw Error('Existing records could not be read. Export stopped to avoid an incomplete backup.');toast('Preparing your backup…');loadProfile();if(profileError)throw Error('Your saved profile could not be read; export stopped to avoid losing it.');const payload=await AMPBackup.exportPayload({app,property,tax});const blob=new Blob([JSON.stringify(payload)],{type:'application/json'});downloadBlob(blob,'AMP-backup-'+today()+'.json');toast('Backup downloaded — store it securely')}catch(e){toast('Backup failed: '+e.message)}finally{ui.restoreBusy=false}}
 async function importAll(file){
