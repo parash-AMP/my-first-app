@@ -124,3 +124,40 @@ test('refuses to overwrite device edits made after enrichment was prepared',()=>
   assert.throws(()=>env.api.persistMissing(result,options),/preserve newer edits/);
   assert.equal(env.writes.length,0);assert.equal(JSON.parse(env.map.get('tax')).years['2026'].employment,'60000');
 });
+
+test('dedicated mortgage document fills blank lender, dated baseline and repayment without replacing recorded values',()=>{
+  const current=fixture();
+  const initialProperty=current.property.properties[0];
+  initialProperty.lender='';
+  initialProperty.model={overpayment:0};
+  const env=environment(current);
+  const incoming={format:'amp-mortgage-details-v1',properties:[{id:'p',lender:'Example lender',model:{rate:4.42,fixedEnd:'2031-09-30',baseDate:'2025-01-15',baseBalance:121000.45,monthlyPayment:718.03}}]};
+  const r=env.api.mergeMortgageDetails(current,incoming);
+  const p=r.property.properties[0];
+  assert.equal(p.lender,'Example lender');
+  assert.deepEqual(p.model,{overpayment:0,rate:4.42,fixedEnd:'2031-09-30',rateNeedsConfirmation:true,baseDate:'2025-01-15',baseBalance:121000.45,monthlyPayment:718.03});
+  assert.equal(p.mortgage,initialProperty.mortgage);
+  assert.equal(p.payment,initialProperty.payment);
+  assert.deepEqual(r.tax,current.tax);
+  assert.deepEqual(r.property.transactions,current.property.transactions);
+  assert.equal(env.api.persistMissing(r,options).writtenKeys.join(','),'property');
+  assert.equal(env.map.get('app'),JSON.stringify(current.app));
+  assert.deepEqual(env.api.mergeMortgageDetails({property:r.property,tax:r.tax},incoming).report.propertyChanged,false);
+});
+
+test('dedicated mortgage document does not pair a new baseline with a different date, balance, rate or lender',()=>{
+ const incoming={format:'amp-mortgage-details-v1',properties:[{id:'p',lender:'Latest lender',model:{rate:5.2,baseDate:'2025-01-15',baseBalance:121000.45,monthlyPayment:718.03}}]};
+ for (const model of [{baseDate:'2025-01-16'},{baseBalance:120000},{rate:'2.3'}]){
+   const current=fixture();current.property.properties[0].model=model;
+   const p=environment(current).api.mergeMortgageDetails(current,incoming).property.properties[0];
+   assert.equal(p.model.monthlyPayment,undefined);
+   assert.equal(p.model.baseDate,model.baseDate);
+   assert.equal(p.model.baseBalance,model.baseBalance);
+ }
+ const unsupported=fixture();
+ unsupported.property.properties[0].lender='Different lender';
+ assert.deepEqual(environment(unsupported).api.mergeMortgageDetails(unsupported,incoming).property,unsupported.property);
+ const missing=fixture();
+ missing.property.properties[0].model={};
+ assert.throws(()=>environment(missing).api.mergeMortgageDetails(missing,{...incoming,properties:[{id:'p',lender:'Latest lender',model:{baseBalance:12}}]}),/date and balance together/);
+});
