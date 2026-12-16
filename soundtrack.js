@@ -3,13 +3,17 @@
   'use strict';
   const button = document.getElementById('ampSoundtrack');
   if (!button) return;
-  const Audio = window.AudioContext || window.webkitAudioContext;
-  if (!Audio) { button.hidden = true; return; }
+  const player = document.createElement('audio');
+  player.hidden = true;
+  player.loop = true;
+  player.preload = 'metadata';
+  player.volume = .58;
+  document.body.append(player);
   const key = 'amp-soundtrack-enabled';
   let enabled = true;
   try { enabled = localStorage.getItem(key) !== 'off'; } catch {}
-  let ctx, track, unlocked = false, starting = false, generation = 0;
-  let dataRequest, decoding;
+  let loaded = false, pending = false, unlocked = false, generation = 0;
+  let customUrl;
   const defaultName = 'Locked In';
   const maxBytes = 12 * 1024 * 1024;
   let custom = null, dbRequest, busy = false;
@@ -45,19 +49,32 @@
         typeof record.name === 'string') custom = record;
   }).catch(() => {}) : Promise.resolve();
   void ready.then(() => {
+    loaded = true;
+    loadTrack();
     reflect();
-    if (enabled && !custom) void fetchTrack().catch(() => {});
+    void play();
   });
 
-  function ensureContext() {
-    if (!ctx) {
-      ctx = new Audio();
-      ctx.addEventListener('statechange', () => {
-        if (ctx.state === 'interrupted') stop();
-        reflect();
-      });
+  function setSession(type) {
+    try { if (navigator.audioSession) navigator.audioSession.type = type; } catch {}
+  }
+  async function validate(file) {
+    const Decoder = window.AudioContext || window.webkitAudioContext;
+    const data = await file.arrayBuffer();
+    if (window.OfflineAudioContext) {
+      const decoder = new window.OfflineAudioContext(1, 1, 44100);
+      return (await decoder.decodeAudioData(data)).duration;
     }
-    return ctx;
+    if (!Decoder) throw Error('Audio validation unavailable');
+    const decoder = new Decoder();
+    try { return (await decoder.decodeAudioData(data)).duration; }
+    finally { void decoder.close().catch(() => {}); }
+  }
+  function loadTrack() {
+    const previousUrl = customUrl;
+    customUrl = custom ? URL.createObjectURL(custom.blob) : undefined;
+    player.src = customUrl || './locked-in.mp3';
+    if (previousUrl) URL.revokeObjectURL(previousUrl);
   }
   function reflectSettings(message) {
     const label = document.querySelector?.('[data-audio-selection]');
@@ -67,11 +84,12 @@
     const choose = document.querySelector?.('[data-audio-import]');
     if (choose) choose.disabled = busy;
   }
-  function setTrack(record, buffer) {
-    const resume = !!track;
-    custom = record;
-    decoding = buffer ? Promise.resolve(buffer) : null;
+  function setTrack(record) {
+    const resume = pending || !player.paused;
     stop();
+    custom = record;
+    loadTrack();
+    reflect();
     if (resume) void play();
   }
   async function importTrack(file) {
@@ -85,15 +103,15 @@
     let message;
     try {
       await ready;
-      const buffer = await ensureContext().decodeAudioData(await file.arrayBuffer());
-      if (!buffer.duration || buffer.duration > 240) {
+      const duration = await validate(file);
+      if (!Number.isFinite(duration) || duration <= 0 || duration > 240) {
         message = 'Choose a track no longer than 4 minutes. Your current track was kept.';
         return;
       }
       const name = file.name.replace(/\.[^.]+$/, '').trim().slice(0, 100) || 'My soundtrack';
       const record = {name, blob: file.slice(0, file.size, file.type)};
       await audioRecord('put', record);
-      setTrack(record, buffer);
+      setTrack(record);
       message = 'Saved on this device: ' + name;
     } catch {
       message = 'Could not save or play that file. Your current track was kept.';
@@ -113,6 +131,7 @@
     try {
       await resetTrack();
       try { localStorage.removeItem(key); } catch {}
+      enabled = true;
     } finally { busy = false; reflectSettings(); }
   }};
   picker?.addEventListener('change', () => {
@@ -121,80 +140,62 @@
     void importTrack(file);
   });
 
-  function fetchTrack() {
-    dataRequest ||= fetch('./locked-in.mp3')
-      .then(response => {
-        if (!response.ok) throw new Error('Soundtrack unavailable');
-        return response.arrayBuffer();
-      })
-      .catch(error => { dataRequest = null; throw error; });
-    return dataRequest;
-  }
-  function decodeTrack() {
-    decoding ||= (custom ? custom.blob.arrayBuffer() : fetchTrack()).then(data => ctx.decodeAudioData(data.slice(0)))
-      .catch(error => { decoding = null; dataRequest = null; throw error; });
-    return decoding;
-  }
   function reflect() {
-    const playing = !!track && ctx?.state === 'running' && !document.hidden;
+    const active = pending || (!player.paused && !player.ended && !player.error);
+    const playing = active && !document.hidden;
     const label = playing ? 'Mute soundtrack' : 'Play soundtrack';
     button.setAttribute('aria-pressed', String(playing));
     button.setAttribute('aria-label', label);
     button.title = label + ' · ' + (custom?.name || defaultName);
   }
+  function errorMessage(message) {
+    if (typeof toast === 'function') toast(message);
+  }
   function stop() {
-    generation++;
-    starting = false;
-    if (track) {
-      const {source, gain} = track;
-      track = null;
-      const now = ctx.currentTime;
-      gain.gain.cancelScheduledValues(now);
-      gain.gain.setTargetAtTime(0,now,.015);
-      try { source.stop(now + .08); } catch {}
-    }
+    ++generation;
+    pending = false;
+    player.pause();
+    setSession('auto');
     reflect();
   }
-  async function play(fromTap = false) {
-    if (!enabled || document.hidden || track || (starting && !fromTap)) return;
-    // iPhone may block audible playback until there is a tap inside the app.
-    if (!fromTap && !unlocked && ctx?.state !== 'running' && !navigator.userActivation?.isActive &&
-        navigator.getAutoplayPolicy?.('audiocontext') !== 'allowed') return;
+  async function play(explicit = false, fromGesture = false) {
+    if (!enabled || document.hidden || pending || !player.paused) return;
+    if (!loaded) {
+      if (explicit) errorMessage('Loading your soundtrack. Tap the music note again shortly.');
+      return;
+    }
+    if (!fromGesture && !unlocked && !navigator.userActivation?.isActive &&
+        navigator.getAutoplayPolicy?.(player) !== 'allowed') return;
     const attempt = ++generation;
-    starting = true;
+    pending = true;
+    setSession('playback');
     try {
-      ensureContext();
-      if (ctx.state !== 'running') await ctx.resume();
-      if (attempt !== generation || ctx.state !== 'running' || !enabled || document.hidden || track) return;
-      unlocked = true;
-      await ready;
-      const buffer = await decodeTrack();
-      if (attempt !== generation || ctx.state !== 'running' || !enabled || document.hidden || track) return;
-      const source = ctx.createBufferSource(), gain = ctx.createGain();
-      source.buffer = buffer;
-      source.loop = true;
-      gain.gain.value = 0;
-      source.connect(gain).connect(ctx.destination);
-      source.onended = () => { source.disconnect(); gain.disconnect(); };
-      source.start();
-      track = {source, gain};
-      gain.gain.setTargetAtTime(.58, ctx.currentTime, .10);
-      reflect();
-    } catch {
-      reflect();
+      if (player.error) player.load();
+      // On iPhone this call must happen in the tap handler, before any await.
+      await player.play();
+      if (attempt === generation) unlocked = true;
+    } catch (error) {
+      if (attempt !== generation) return;
+      setSession('auto');
+      if (explicit) errorMessage(error?.name === 'NotAllowedError'
+        ? 'Tap the music note to start the soundtrack.'
+        : 'Could not play the soundtrack. Try again, or check your selection in Backup & privacy.');
     } finally {
-      if (attempt === generation) starting = false;
+      if (attempt === generation) {
+        pending = false;
+        reflect();
+      }
     }
   }
+  for (const event of ['playing', 'pause', 'ended', 'error']) {
+    player.addEventListener(event, reflect);
+  }
   button.addEventListener('click', () => {
-    const turnOff = !!track && ctx.state === 'running';
+    const turnOff = pending || (!player.paused && !player.ended && !player.error);
     enabled = !turnOff;
     try { localStorage.setItem(key, enabled ? 'on' : 'off'); } catch {}
     if (turnOff) stop();
-    else {
-      if (track) stop();
-      void play(true);
-    }
+    else void play(true, true);
   });
   document.addEventListener('click', event => {
     if (event.target?.closest?.('[data-audio-import]')) {
@@ -214,7 +215,7 @@
       return;
     }
     if (event.target?.closest?.('[data-action="backup"]')) setTimeout(() => void ready.then(() => reflectSettings()), 0);
-    if (event.isTrusted && (!picker || event.target !== picker) && !button.contains(event.target)) void play(true);
+    if (event.isTrusted && (!picker || event.target !== picker) && !button.contains(event.target)) void play(false, true);
   }, true);
   document.addEventListener('visibilitychange', () => {
     if (document.hidden) stop();
