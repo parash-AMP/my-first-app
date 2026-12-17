@@ -382,3 +382,43 @@ html[data-look=graphite]{
 @media(max-width:760px){
  .glass-page-deck .wealth-ribbon-track{margin-inline:-34px}
 }
+
+/* Work rota shares the planner's date controls, separate from task progress. */
+.planner-add-row,.rota-actions{display:flex;align-items:stretch;gap:8px;flex-wrap:wrap}
+.planner-add-row .planner-add{flex:1 1 125px;margin:0;min-width:0;width:auto}
+.rota-open,.rota-strip{border:1px solid var(--border);border-radius:13px;display:flex;align-items:center;gap:8px;color:var(--soft-ink);background:var(--surface-2);font-weight:650;font-size:14px;padding:11px 14px;min-height:44px}
+.rota-open{justify-content:center;flex:0 1 auto}
+.rota-open svg,.rota-strip svg,.rota-panel svg{flex:none;width:17px;height:17px}
+.rota-open:hover,.rota-strip:hover,.rota-list button:hover{background:var(--surface-3)}
+.rota-strip{width:100%;margin:10px 0;text-align:left;gap:11px;padding:11px 12px}
+.rota-strip>span{flex:1;min-width:0;display:grid;gap:4px}
+.rota-strip strong,.rota-list strong{color:var(--ink);font-size:14px;line-height:1.4;font-weight:680;font-variant-numeric:tabular-nums}
+.rota-strip small{color:var(--dim);font-weight:550;font-size:12px;line-height:1.3}
+.rota-strip>svg:first-child,.rota-strip>span small{color:var(--info)}
+.rota-panel{display:grid;gap:16px;grid-template-columns:minmax(0,1fr)}
+.rota-panel .form-field :is(input,textarea,select){font-size:16px;line-height:1.45}
+.rota-panel .form-field input[type=file]{padding:8px;font-size:14px}
+.rota-panel .brief-note,.rota-panel .private-caution,.rota-warning{margin:0;line-height:1.55;font-size:13px}
+.rota-panel .brief-note svg{vertical-align:text-bottom;margin-right:3px;width:15px;height:15px}
+.rota-panel .segmented{margin:0;display:grid;grid-template-columns:1.15fr .7fr 1fr}
+.rota-panel .segmented button{min-height:40px;padding:6px;font-size:13px}
+.rota-panel summary{cursor:pointer;font-size:14px;color:var(--dim);padding-block:6px}
+.rota-panel .rota-warning,.rota-strip .rota-warning{color:var(--warning)}
+.rota-warning:empty{display:none}
+.rota-actions>button{flex:auto;min-height:44px}
+.rota-list{border-radius:14px;background:var(--surface-2);overflow:auto;max-height:36dvh}
+.rota-list>*{display:flex;align-items:center;gap:6px;flex-wrap:wrap;padding:13px 12px;border:0;border-bottom:1px solid var(--border);font-size:13px;text-align:left;background:none;width:100%;color:var(--soft-ink)}
+.rota-list>:last-child{border-bottom:0}
+.rota-list span{flex:auto}
+.rota-list strong{white-space:nowrap}
+.rota-list svg{color:var(--dim)}
+.cal-day.rota-day{position:relative}
+.cal-day.rota-day::after{content:"";width:6px;height:6px;position:absolute;top:6px;right:5px;border-radius:50%;background:var(--info)}
+@media(max-width:365px){
+ .rota-open{padding-inline:9px;font-size:13px}
+ .rota-list>*{display:grid;grid-template-columns:1fr auto;gap:3px}
+ .rota-list strong{grid-row:2}
+ .rota-list svg{grid-column:2;grid-row:1/3}
+}
+.rota-key{display:flex;align-items:center;gap:7px;margin:12px 0 0}
+.rota-key::before{content:"";width:7px;height:7px;border-radius:50%;background:var(--info)}

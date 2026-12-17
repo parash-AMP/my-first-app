@@ -55,7 +55,7 @@ function harness({existingTax,existingProfile,existingAchievements,initialRecord
   context.window=context;context.addEventListener=(name,fn)=>windowListeners.set(name,fn);context.scrollTo=()=>{};
   vm.createContext(context);
   const base=path.join(__dirname,'..');
-  for(const file of ['personalization.js','achievements.js','finance.js','backup.js','enrichment.js','tax-engine.js','tax-ui.js'])vm.runInContext(fs.readFileSync(path.join(base,file),'utf8'),context,{filename:file});
+  for(const file of ['rota-ical.js','rota-text.js','rota.js','personalization.js','achievements.js','finance.js','backup.js','enrichment.js','tax-engine.js','tax-ui.js'])vm.runInContext(fs.readFileSync(path.join(base,file),'utf8'),context,{filename:file});
   if(profileApiOverrides)context.AMPProfile={...context.AMPProfile,...profileApiOverrides};
   let source=fs.readFileSync(path.join(base,'app.js'),'utf8');
   assert.match(source,/\}\)\(\);\s*$/);
@@ -737,4 +737,30 @@ test('an overdue item stays the focus while the competitive wording changes and 
  assertLegacyUnchanged(h);
  assert.equal(h.writes.length,0);
  assert.equal(h.dbWrites.length,0);
+});
+
+test('work rota appears in the planner and calendar without editing tasks or entering a backup',async()=>{
+ const key='amp-work-rota-v1';
+ const saved=JSON.stringify({source:'paste',updated:Date.UTC(2026,10,1),shifts:[
+  {date:'2026-11-01',start:'19:32',endDate:'2026-11-02',end:'07:33'}
+ ]});
+ const h=harness({rawOverrides:{[key]:saved}});
+ const home=()=>h.elements.get('#main').innerHTML;
+ assert.match(home(),/19:32 – 07:33 \(\+1 day\)/);
+ assert.match(home(),/0 \/ 0 done/);
+ assert.doesNotMatch(home(),/Nothing is scheduled for today yet/);
+ h.api.handleAction(actionEvent('plannerDay',{dir:'1'}));
+ assert.match(home(),/Until 07:33/);
+ h.api.go('discipline');
+ assert.match(home(),/rota-day.*work shift/);
+ await h.api.exportAll();
+ assert.equal(h.downloads.length,1);
+ assert.doesNotMatch(await h.downloads[0].blob.text(),/19:32|07:33|amp-work-rota/);
+ assert.equal(h.writes.length,0);
+ assertLegacyUnchanged(h);
+ h.api.handleAction(actionEvent('workRota'));
+ h.api.handleAction(actionEvent('rotaClear'));
+ assert.ok(!h.store.has(key));
+ assertLegacyUnchanged(h);
+ assert.doesNotMatch(home(),/19:32|07:33/);
 });

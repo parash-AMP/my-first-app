@@ -197,6 +197,108 @@ function submitWealthRoad(data){
 }
 const metric=(label,value,note='',ic='chart',icClass='')=>`<div class="card metric-card"><div class="round-icon ${icClass}">${I(ic)}</div><span class="muted-label">${E(label)}</span><div class="metric-value">${E(value)}</div>${note?`<div class="metric-note">${E(note)}</div>`:''}</div>`;
 const cta=(label,act,extra='')=>`<button class="action-btn" data-action="${act}" ${extra}>${I('plus')} ${E(label)}</button>`;
+// Work shifts are read-only planner context. Never add them to tasks, backups
+// or the outgoing Apple calendar.
+const rota=AMPWorkRota.create();
+const shortDay=date=>formatDate(date,{weekday:'short',day:'numeric',month:'short'});
+const shiftTimes=s=>s.start+' – '+s.end+(s.date===s.endDate?'':' (+1 day)');
+function rotaStrip(day){
+ const data=rota.current;
+ if(!data&&!rota.problem)return '';
+ const shifts=rota.onDay(day);
+ const next=!shifts.length&&data?.shifts.find(s=>s.date>day);
+ const label=next?'Next shift · '+shortDay(next.date):'Work rota';
+ const detail=shifts.length?shifts.map(s=>s.date===day?shiftTimes(s):'Until '+s.end+' · from yesterday').join('  /  ')
+  :next?shiftTimes(next):data?'No upcoming shifts saved':'Check saved rota';
+ const state=rota.problem?'Check rota':data.source==='feed'?'Linked':'Imported';
+ return `<button type="button" class="rota-strip" data-action="workRota">
+  ${I('clock')}<span><small>${E(label)}</small><strong>${E(detail)}</strong></span>
+  <small class="${rota.problem?'rota-warning':''}">${state}</small>${I('chevronR')}</button>`;
+}
+function rotaRows(rows,preview=false){
+ return `<div class="rota-list">${rows.map(s=>{
+  const content=`<span>${E(formatDate(s.date,{weekday:'short',day:'numeric',month:'short',year:'numeric'}))}</span><strong>${E(shiftTimes(s))}</strong>`;
+  return preview?`<div>${content}</div>`:`<button type="button" data-action="rotaDay" data-date="${E(s.date)}">${content}${I('chevronR')}</button>`;
+ }).join('')}</div>`;
+}
+function rotaPanel({source,review}){
+ const data=rota.current,live=data?.source==='feed';
+ const title=review?'Review shifts':'Work rota';
+ const message='<p class="rota-warning" data-rota-message role="alert"></p>';
+ const wrap=body=>({title,body:`<div class="rota-panel">${body}${message}</div>`});
+ const disconnect=`<button type="button" class="danger-btn" data-action="rotaClear">${I('trash')} ${live?'Disconnect and clear shifts':'Clear saved rota'}</button>`;
+ if(!data&&rota.problem)return wrap(`<p class="private-caution">${E(rota.problem)}</p>${disconnect}`);
+ if(review){
+  const count=review.shifts.length;
+  const skippedItem=source==='paste'?'unrecognised line'+(review.skipped===1?'':'s'):(review.skipped===1?'all-day entry':'all-day entries');
+  return wrap(`<p class="brief-note">${count} shift${count===1?'':'s'} · UK time. Check every date and time against your personal rota.</p>
+   ${review.skipped?`<p class="private-caution">Skipped ${review.skipped} ${skippedItem}. Check for missing shifts.</p>`:''}
+   ${rotaRows(review.shifts,true)}
+   ${review.canMerge?`<label class="form-field">Update method<select id="rotaMode"><option value="days">Update only the start dates shown</option><option value="all">Replace all saved shifts</option></select></label>
+    <p class="brief-note">Updating dates replaces every shift starting on those days. Replace all to remove shifts missing from a complete rota.</p>`
+    :data?'<p class="private-caution">Saving replaces your entire saved rota and any existing rota link on this device.</p>':''}
+   ${source==='feed'?'<p class="brief-note">Connecting saves the private link in this browser. Each refresh replaces the rota with the full contents of this calendar.</p>':''}
+   <div class="rota-actions"><button type="button" class="outline-btn" data-action="rotaSource" data-value="${source}">Back</button><button type="button" class="action-btn" data-action="rotaSave">${I('check')} ${source==='feed'?'Connect calendar':'Save shifts'}</button></div>`);
+ }
+ if(data&&!source){
+  const updated=new Intl.DateTimeFormat('en-GB',{day:'numeric',month:'short',hour:'2-digit',minute:'2-digit',timeZone:'Europe/London'}).format(data.updated);
+  const day=today();
+  const past=[],upcoming=[];
+  for(const s of data.shifts){
+   const ended=s.endDate<day||(s.endDate===day&&s.end==='00:00');
+   (ended?past:upcoming).push(s);
+  }
+  return wrap(`<p class="brief-note">${live?'Calendar linked · Last checked':'Manual import · Last saved'} ${E(updated)}<br>All times shown in UK time.</p>
+   ${rota.problem?`<p class="private-caution">Refresh failed. Showing the last saved shifts. ${E(rota.problem)}</p>`:''}
+   ${upcoming.length?rotaRows(upcoming):'<p class="brief-note">No upcoming shifts saved.</p>'}
+   ${past.length?`<details><summary>Earlier shifts (${past.length})</summary>${rotaRows([...past].reverse())}</details>`:''}
+   <div class="rota-actions">${live?`<button class="action-btn" type="button" data-action="rotaRefresh" ${rota.busy?'disabled':''}>${I('rotate')} ${rota.busy?'Refreshing…':'Refresh now'}</button>`:''}
+   <button type="button" class="${live?'outline-btn':'action-btn'}" data-action="rotaSource" data-value="paste">${I('upload')} ${live?'Change source':'Update rota'}</button></div>
+   <p class="brief-note">${live?'AMP checks for changes every 15 minutes while open and visible.':'Paste or import your latest shifts again when the rota changes.'} Rota data stays out of backups and Apple Calendar exports.</p>${disconnect}`);
+ }
+ const mode=source||'paste';
+ const fields={
+  paste:`<label class="form-field">Your shift dates and times<textarea rows="4" id="rotaInput" autocomplete="off" spellcheck="false" placeholder="18/12/2026 07:30 – 19:30&#10;19/12/2026 19:30 – 07:30"></textarea></label>
+   <p class="brief-note">Copy your own shifts from the rota website. Include a full date, start and finish on each line. Paste again when shifts change.</p>`,
+  file:`<label class="form-field">Personal rota (.ics)<input id="rotaInput" type="file" accept=".ics,text/calendar"></label>
+   <p class="brief-note">Choose your own shift calendar, up to 1 MB. Import a new file when your shifts change.</p>`,
+  feed:`<label class="form-field">Private calendar subscription link<input id="rotaInput" type="url" placeholder="https://… or webcal://…" autocomplete="off" spellcheck="false" autocapitalize="none"></label>
+   <p class="brief-note">Only use a personal shift feed that allows direct browser access. A login page won’t work. AMP checks your calendar every 15 minutes while open and visible.</p>`
+ };
+ return wrap(`<div class="segmented" role="group" aria-label="Rota source">${Object.entries({paste:'Paste shifts',file:'File',feed:'Sync link'}).map(([key,label])=>`<button type="button" class="${key===mode?'selected':''}" data-action="rotaSource" data-value="${key}" aria-pressed="${key===mode}">${label}</button>`).join('')}</div>
+  ${fields[mode]}
+  <div class="rota-actions">${data?'<button class="outline-btn" type="button" data-action="workRota">Back</button>':''}
+  <button class="action-btn" type="button" data-action="rotaPreview" data-value="${mode}">${I('calendar')} Review shifts</button></div>
+  <p class="brief-note">${I('lock')} Keep passwords out of AMP. Shifts and any connected link are stored unencrypted in this browser and excluded from backups and Apple Calendar exports.</p>`);
+}
+function rotaError(message){
+ const el=$('[data-rota-message]');
+ if(el){el.textContent=message;el.scrollIntoView?.({block:'nearest'})}
+}
+async function previewRota(button){
+ const dialog=ui.modal,source=button.dataset.value,field=$('#rotaInput');
+ const draft=source==='paste'?field.value:'';
+ button.disabled=true;
+ button.textContent='Checking…';
+ try{
+  const review=await rota.preview(source,source==='file'?field.files?.[0]:field.value);
+  if(ui.modal===dialog)modalForm('workRota',{source,review,draft});
+ }catch(error){
+  if(ui.modal===dialog)rotaError(error.message);
+ }finally{button.disabled=false;button.textContent='Review shifts'}
+}
+function updateRotaViews(){
+ if(ui.page==='home'||ui.page==='discipline')render();
+ if(ui.modal?.kind==='workRota'&&!ui.modal.source&&!ui.modal.review&&!$('#rotaInput'))modalForm('workRota');
+}
+async function refreshRota(force=false){
+ if(ui.restoreBusy||document.hidden||!rota.current||rota.current.source!=='feed')return;
+ if(!force&&ui.modal?.kind==='workRota'&&(ui.modal.source||ui.modal.review))return;
+ const pending=rota.refresh(force);
+ if(force)modalForm('workRota');
+ if(await pending)updateRotaViews();
+}
+
 // Planner data is optional and is only created when a task is saved.
 function plannerTasks(state=app){return Array.isArray(state.tasks)?state.tasks:[]}
 function plannerDay(){return ui.plannerDate||today()}
@@ -211,8 +313,10 @@ function plannerView(){
  return `<section class="card planner-card" aria-label="Daily planner">
  <div class="planner-heading"><h2>${I('calendarCheck')} ${isToday?'Planned today':'Planned tasks'}</h2><div class="planner-progress"><span>${done} / ${total} done</span><div class="planner-track" role="progressbar" aria-label="Task completion" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${percent(done,total)}"><span style="width:${percent(done,total)}%"></span></div></div></div>
  <div class="planner-date-row"><button class="planner-nav" data-action="plannerDay" data-dir="-1" aria-label="Previous day">${I('chevronL')}</button><span>${E(formatDate(day,{weekday:'short',day:'numeric',month:'short'}))}</span><button class="planner-nav" data-action="plannerDay" data-dir="1" aria-label="Next day">${I('chevronR')}</button>${isToday?'':'<button class="planner-today" data-action="plannerToday">Today</button>'}</div>
- <button class="planner-add" data-action="addPlannerTask">${I('plus')} Add a task…</button>
- <div class="planner-list">${rows.length?rows.map(t=>`<div class="planner-row ${t.done?'is-done':''}"><span class="planner-time">${E(t.time)}</span><span class="planner-node" aria-hidden="true"></span><button class="planner-check" data-action="togglePlannerTask" data-id="${E(t.id)}" aria-label="${t.done?'Mark incomplete':'Complete'} ${E(t.title)}" aria-pressed="${t.done}">${t.done?I('check'):''}</button><div class="planner-task-title">${E(t.title)}${t.duration?`<small>${E(plannerDuration(t.duration))}</small>`:''}</div><button class="planner-edit" data-action="editPlannerTask" data-id="${E(t.id)}" aria-label="Edit ${E(t.title)}">${I('edit')}</button></div>`).join(''):'<p class="planner-empty">Nothing planned yet. Add a task to get started.</p>'}</div></section>
+ ${rotaStrip(day)}
+ <div class="planner-add-row"><button class="planner-add" data-action="addPlannerTask">${I('plus')} Add a task…</button>
+ ${!rota.current&&!rota.problem?`<button class="rota-open" type="button" data-action="workRota">${I('calendar')} Work rota</button>`:''}</div>
+ <div class="planner-list">${rows.length?rows.map(t=>`<div class="planner-row ${t.done?'is-done':''}"><span class="planner-time">${E(t.time)}</span><span class="planner-node" aria-hidden="true"></span><button class="planner-check" data-action="togglePlannerTask" data-id="${E(t.id)}" aria-label="${t.done?'Mark incomplete':'Complete'} ${E(t.title)}" aria-pressed="${t.done}">${t.done?I('check'):''}</button><div class="planner-task-title">${E(t.title)}${t.duration?`<small>${E(plannerDuration(t.duration))}</small>`:''}</div><button class="planner-edit" data-action="editPlannerTask" data-id="${E(t.id)}" aria-label="Edit ${E(t.title)}">${I('edit')}</button></div>`).join(''):`<p class="planner-empty">${rota.current?'No tasks planned.':'Nothing planned yet. Add a task to get started.'}</p>`}</div></section>
  <section class="card planner-glance" aria-label="Daily overview"><h2>${isToday?'Today at a glance':'Day at a glance'}</h2><div class="planner-stats"><div>${I('checkCircle')}<strong>${done} / ${total}</strong><small>Tasks done</small></div><div>${I('clock')}<strong>${E(plannerDuration(duration))}</strong><small>Planned time</small></div><div>${I('target')}<strong>${goals}</strong><small>Active goals</small></div></div></section>`;
 }
 function plannerWrite(change,message){
@@ -357,6 +461,7 @@ function dailyCoachModel(tasks,goals,habits,checks,now){
  const day=iso(now),quote=coachPick(day,coachQuotes);
  const clock=String(now.getHours()).padStart(2,'0')+':'+String(now.getMinutes()).padStart(2,'0');
  const forDay=tasks.filter(t=>t.date===day);
+ const hasShift=rota.onDay(day).length>0;
  const done=forDay.filter(t=>t.done===true);
  const open=forDay.filter(t=>t.done===false).sort((a,b)=>a.time.localeCompare(b.time));
  const late=open.filter(t=>t.time<clock);
@@ -376,7 +481,7 @@ function dailyCoachModel(tasks,goals,habits,checks,now){
   .concat(upcoming.filter(x=>x.date&&x.date<day).map(x=>({date:x.date,title:x.s.name,time:'',goal:x.g.name})))
   .sort((a,b)=>a.date.localeCompare(b.date)||a.time.localeCompare(b.time))[0];
  const taskCount=done.length+' of '+forDay.length+' tasks on today’s plan are checked off.';
- let win=done.length?taskCount+' You followed through on “'+done[0].title+'”.':forDay.length?taskCount:'Nothing is scheduled for today yet.';
+ let win=done.length?taskCount+' You followed through on “'+done[0].title+'”.':forDay.length?taskCount:hasShift?'Work is on your rota today. No separate tasks planned.':'Nothing is scheduled for today yet.';
  if(logged.length)win+=' Goal progress: you marked “'+logged[0].s.name+'” complete'+(logged.length>1?' plus '+(logged.length-1)+' more checkpoint'+(logged.length===2?'':'s'):'')+'.';
  if(oldest)return {day,win,habit,goal,quote,...withSpecificMove(overdueCoach(oldest,day),coachSpecificMove(oldest.title,oldest.goal))};
  const callout=late.length?late.length+(late.length===1?' task is':' tasks are')+' past the scheduled start and still open. '+coachPick(day,[
@@ -411,7 +516,7 @@ function dailyCoachModel(tasks,goals,habits,checks,now){
   'Take the win. A finished day doesn’t need a bonus sprint to count.',
   'You finished what you planned. Keep that standard without chasing extra boxes.',
   'The list is clear. Leave your next start easier than you found it.'
- ]):coachPick(day,[
+ ]):hasShift?'Plan around your shift and leave time to rest.':coachPick(day,[
   'Nothing is scheduled yet. Put your best available slot behind one thing that matters.',
   'An empty plan isn’t a failed day. Give one meaningful action a time.',
   'Don’t wait until the day is crowded. Claim one slot for the work you’d otherwise put off.',
@@ -516,9 +621,9 @@ function propertyEvidenceView(p){
 function dayChecks(d){const v=app.checks[d];return v&&typeof v==='object'?v:{}}
 function checkCount(d){const values=dayChecks(d);return app.habits.reduce((n,h)=>n+(values[h.id]?1:0),0)}
 function monthDays(d){const first=startMonth(d),start=weekStart(first),last=new Date(d.getFullYear(),d.getMonth()+1,0,12),count=Math.ceil(((last-start)/864e5+1)/7)*7;return Array.from({length:Math.max(35,count)},(_,i)=>addDays(start,i))}
-function disciplineView(){const anchor=ui.calendarAnchor,view=ui.calendarView,selected=ui.selectedDate;let dates=Object.keys(app.checks).filter(d=>d.startsWith(today().slice(0,7))),monthTicks=dates.reduce((n,d)=>n+checkCount(d),0),activeDays=dates.filter(d=>checkCount(d)>0).length;let todayN=checkCount(today());const title=view==='week'?`Week of ${formatDate(iso(weekStart(parseDate(selected)||new Date())),{day:'numeric',month:'short',year:'numeric'})}`:view==='year'?String(anchor.getFullYear()):view==='six'?`${new Intl.DateTimeFormat('en-GB',{month:'short',year:'numeric'}).format(anchor)} — ${new Intl.DateTimeFormat('en-GB',{month:'short',year:'numeric'}).format(shiftMonth(anchor,5))}`:new Intl.DateTimeFormat('en-GB',{month:'long',year:'numeric'}).format(anchor);return `<div class="page-intro"><div><span class="eyebrow">DISCIPLINE CALENDAR</span><h1>Show up. Repeat.</h1><p>Your own daily habits, without the noise. Every tick counts.</p></div><button class="outline-btn" data-action="manageHabits">${I('settings')} Habits</button></div><div class="metric-grid">${metric('TODAY',`${todayN}/${app.habits.length}`,'Habits completed','checkCircle')}${metric('THIS MONTH',String(monthTicks),'Total check-ins','fire','cream')}${metric('ACTIVE DAYS',String(activeDays),'Days with at least one tick','calendar','blue')}${metric('HABITS',String(app.habits.length),'All fully editable','list','purple')}</div><div class="card spacer-top"><div class="calendar-toolbar"><div class="calendar-nav"><button class="icon-btn" data-action="prevPeriod" aria-label="Previous period">${I('chevronL')}</button><button class="icon-btn" data-action="nextPeriod" aria-label="Next period">${I('chevronR')}</button><button class="text-btn" data-action="todayCalendar">Today</button></div><div class="month-title">${E(title)}</div></div><div class="segmented" role="group" aria-label="Calendar zoom">${[['week','Week'],['month','Month'],['six','6 Months'],['year','Year']].map(([key,l])=>`<button data-action="calendarView" data-value="${key}" class="${view===key?'selected':''}">${l}</button>`).join('')}</div><div class="divider"></div>${view==='month'||view==='week'?calendarLarge(view==='month'?monthDays(anchor):Array.from({length:7},(_,i)=>addDays(weekStart(parseDate(selected)||new Date()),i)),anchor):calendarOverview(view,anchor)}</div>${view==='month'||view==='week'?disciplineDayPanel(selected):`<div class="info-pop spacer-top">Tap a day in the mini calendars to open its month and mark the habits you completed.</div>`}${disciplineBadgesView()}${disciplinePointsView()}<div class="section-top"><h2>Make it yours</h2><button class="light-btn mini-btn" data-action="addHabit">${I('plus')} Add habit</button></div><div class="card"><p class="brief-note" style="margin-bottom:17px">Add, rename or remove habits at any time. Your calendar keeps going indefinitely, and your month view always opens first.</p><div class="pill-row">${app.habits.map(h=>`<span class="tag gray" style="gap:8px"><span class="dot" style="background:${E(h.color||'#399575')}"></span>${E(h.name)}</span>`).join('')||'<span class="muted">No habits yet</span>'}</div></div>`}
-function calendarLarge(days,anchor){return `<div class="calendar-grid">${['Mon','Tue','Wed','Thu','Fri','Sat','Sun'].map(d=>`<div class="week-label">${d}</div>`).join('')}${days.map(d=>{let date=iso(d),n=checkCount(date),isToday=date===today(),isSel=date===ui.selectedDate,outside=d.getMonth()!==anchor.getMonth()&&ui.calendarView==='month';return `<button class="cal-day ${isToday?'today':''} ${isSel?'selected':''} ${outside?'outside':''}" data-action="selectDay" data-date="${date}" aria-label="${E(formatDate(date))}: ${n} habits completed"><span class="cal-number">${d.getDate()}</span><span class="day-dots">${app.habits.slice(0,8).map(h=>`<b class="${dayChecks(date)[h.id]?'':'missed'}"></b>`).join('')}</span>${n?`<span class="day-count">${n}/${app.habits.length}</span>`:'<span></span>'}</button>`}).join('')}</div>`}
-function disciplineDayPanel(date){return `<section class="habit-day-panel"><div class="small-row"><div><span class="eyebrow" style="margin:0 0 6px">DAY DETAIL</span><h3 style="margin:0">${E(formatDate(date,{weekday:'long',day:'numeric',month:'long'}))}</h3></div><span class="tag">${checkCount(date)}/${app.habits.length} done</span></div><div class="divider"></div>${app.habits.length?app.habits.map(h=>{let checked=!!dayChecks(date)[h.id];return `<div class="habit-row"><span class="round-icon" style="background:${E(h.color||'#24825e')}1c;color:${E(h.color||'#24825e')};height:34px;width:34px;border-radius:11px">${I('checkCircle')}</span><span class="habit-name">${E(h.name)}</span><button class="habit-toggle ${checked?'active':''}" data-action="toggleHabit" data-date="${date}" data-id="${E(h.id)}" aria-label="${checked?'Uncheck':'Check'} ${E(h.name)} for ${E(date)}" aria-pressed="${checked}">${I(checked?'check':'plus')}</button></div>`}).join(''):`<div class="empty-state"><h3>Add your first habit</h3><p>Your calendar is ready whenever you are.</p><button class="action-btn" data-action="addHabit">${I('plus')} Add habit</button></div>`}</section>`}
+function disciplineView(){const anchor=ui.calendarAnchor,view=ui.calendarView,selected=ui.selectedDate;let dates=Object.keys(app.checks).filter(d=>d.startsWith(today().slice(0,7))),monthTicks=dates.reduce((n,d)=>n+checkCount(d),0),activeDays=dates.filter(d=>checkCount(d)>0).length;let todayN=checkCount(today());const title=view==='week'?`Week of ${formatDate(iso(weekStart(parseDate(selected)||new Date())),{day:'numeric',month:'short',year:'numeric'})}`:view==='year'?String(anchor.getFullYear()):view==='six'?`${new Intl.DateTimeFormat('en-GB',{month:'short',year:'numeric'}).format(anchor)} — ${new Intl.DateTimeFormat('en-GB',{month:'short',year:'numeric'}).format(shiftMonth(anchor,5))}`:new Intl.DateTimeFormat('en-GB',{month:'long',year:'numeric'}).format(anchor);return `<div class="page-intro"><div><span class="eyebrow">DISCIPLINE CALENDAR</span><h1>Show up. Repeat.</h1><p>Your own daily habits, without the noise. Every tick counts.</p></div><button class="outline-btn" data-action="manageHabits">${I('settings')} Habits</button></div><div class="metric-grid">${metric('TODAY',`${todayN}/${app.habits.length}`,'Habits completed','checkCircle')}${metric('THIS MONTH',String(monthTicks),'Total check-ins','fire','cream')}${metric('ACTIVE DAYS',String(activeDays),'Days with at least one tick','calendar','blue')}${metric('HABITS',String(app.habits.length),'All fully editable','list','purple')}</div><div class="card spacer-top"><div class="calendar-toolbar"><div class="calendar-nav"><button class="icon-btn" data-action="prevPeriod" aria-label="Previous period">${I('chevronL')}</button><button class="icon-btn" data-action="nextPeriod" aria-label="Next period">${I('chevronR')}</button><button class="text-btn" data-action="todayCalendar">Today</button></div><div class="month-title">${E(title)}</div></div><div class="segmented" role="group" aria-label="Calendar zoom">${[['week','Week'],['month','Month'],['six','6 Months'],['year','Year']].map(([key,l])=>`<button data-action="calendarView" data-value="${key}" class="${view===key?'selected':''}">${l}</button>`).join('')}</div><div class="divider"></div>${view==='month'||view==='week'?calendarLarge(view==='month'?monthDays(anchor):Array.from({length:7},(_,i)=>addDays(weekStart(parseDate(selected)||new Date()),i)),anchor):calendarOverview(view,anchor)}${rota.current&&(view==='month'||view==='week')?'<p class="brief-note rota-key">Work shift</p>':''}</div>${view==='month'||view==='week'?disciplineDayPanel(selected):`<div class="info-pop spacer-top">Tap a day in the mini calendars to open its month and mark the habits you completed.</div>`}${disciplineBadgesView()}${disciplinePointsView()}<div class="section-top"><h2>Make it yours</h2><button class="light-btn mini-btn" data-action="addHabit">${I('plus')} Add habit</button></div><div class="card"><p class="brief-note" style="margin-bottom:17px">Add, rename or remove habits at any time. Your calendar keeps going indefinitely, and your month view always opens first.</p><div class="pill-row">${app.habits.map(h=>`<span class="tag gray" style="gap:8px"><span class="dot" style="background:${E(h.color||'#399575')}"></span>${E(h.name)}</span>`).join('')||'<span class="muted">No habits yet</span>'}</div></div>`}
+function calendarLarge(days,anchor){return `<div class="calendar-grid">${['Mon','Tue','Wed','Thu','Fri','Sat','Sun'].map(d=>`<div class="week-label">${d}</div>`).join('')}${days.map(d=>{let date=iso(d),n=checkCount(date),isToday=date===today(),isSel=date===ui.selectedDate,outside=d.getMonth()!==anchor.getMonth()&&ui.calendarView==='month',work=rota.onDay(date).length>0;return `<button class="cal-day ${work?'rota-day':''} ${isToday?'today':''} ${isSel?'selected':''} ${outside?'outside':''}" data-action="selectDay" data-date="${date}" aria-label="${E(formatDate(date))}: ${n} habits completed${work?', work shift':''}"><span class="cal-number">${d.getDate()}</span><span class="day-dots">${app.habits.slice(0,8).map(h=>`<b class="${dayChecks(date)[h.id]?'':'missed'}"></b>`).join('')}</span>${n?`<span class="day-count">${n}/${app.habits.length}</span>`:'<span></span>'}</button>`}).join('')}</div>`}
+function disciplineDayPanel(date){return `<section class="habit-day-panel"><div class="small-row"><div><span class="eyebrow" style="margin:0 0 6px">DAY DETAIL</span><h3 style="margin:0">${E(formatDate(date,{weekday:'long',day:'numeric',month:'long'}))}</h3></div><span class="tag">${checkCount(date)}/${app.habits.length} done</span></div>${rota.onDay(date).length?rotaStrip(date):''}<div class="divider"></div>${app.habits.length?app.habits.map(h=>{let checked=!!dayChecks(date)[h.id];return `<div class="habit-row"><span class="round-icon" style="background:${E(h.color||'#24825e')}1c;color:${E(h.color||'#24825e')};height:34px;width:34px;border-radius:11px">${I('checkCircle')}</span><span class="habit-name">${E(h.name)}</span><button class="habit-toggle ${checked?'active':''}" data-action="toggleHabit" data-date="${date}" data-id="${E(h.id)}" aria-label="${checked?'Uncheck':'Check'} ${E(h.name)} for ${E(date)}" aria-pressed="${checked}">${I(checked?'check':'plus')}</button></div>`}).join(''):`<div class="empty-state"><h3>Add your first habit</h3><p>Your calendar is ready whenever you are.</p><button class="action-btn" data-action="addHabit">${I('plus')} Add habit</button></div>`}</section>`}
 function miniMonth(d){const days=monthDays(d),name=new Intl.DateTimeFormat('en-GB',{month:'short',year:'numeric'}).format(d);return `<div class="mini-month"><h3>${E(name)}</h3><div class="mini-days">${days.map(day=>{const same=day.getMonth()===d.getMonth(),date=iso(day),n=checkCount(date),lv=app.habits.length?Math.ceil(n/app.habits.length*4):0;return same?`<button class="mini-day level${lv}" data-action="miniSelectDay" data-date="${date}" title="${E(formatDate(date))} · ${n}/${app.habits.length} habits" aria-label="${E(formatDate(date))}, ${n} completed"></button>`:'<span class="mini-day blank"></span>'}).join('')}</div></div>`}
 function calendarOverview(view,anchor){const start=view==='year'?new Date(anchor.getFullYear(),0,1,12):startMonth(anchor),amount=view==='year'?12:6;return `<div class="heatmap-grid">${Array.from({length:amount},(_,i)=>miniMonth(shiftMonth(start,i))).join('')}</div>`}
 // LIFE ADMIN: simple, calm case management. Stored locally, not synced to any external organisation.
@@ -560,6 +665,11 @@ case 'model':{title='Mortgage & valuation settings';let m=p?.model||{};body=`<p 
 case 'transaction':title='Add transaction';body=`<div class="form-grid">${choose('Property','propertyId',property.properties.map(p=>[p.id,p.name]),payload.id||property.properties[0]?.id||'')}${choose('Type','type',[['income','Income'],['expense','Expense']])}${choose('Category','category',['Rent received','Maintenance','Insurance','Council tax','Service charges','Utilities','Other'])}${field('Amount (£)','amount','number','','required min="0.01" step="0.01"')}${field('Date','date','date',today(),'required')}${field('Note','note','text','','maxlength="120"')}</div>`;submit='Add transaction';break;
 case 'case':{title=c?'Edit case':'Create an admin case';let options=[['','None'],...property.properties.map(p=>[p.id,p.name])];body=`<div class="form-grid"><div class="form-field wide">${field('Case title','title','text',c?.title||'','required maxlength="100"')}</div>${choose('Category','category',caseCategories,c?.category||'Other')}${choose('Status','status',Object.entries(caseStatuses),c?.status||'action')}${field('Organisation / contact','organisation','text',c?.organisation||'','maxlength="100"')}${field('Reference (optional)','reference','text',c?.reference||'','maxlength="100"')}${field('Next action','nextAction','text',c?.nextAction||'','maxlength="170"')}${field('Follow-up / deadline','due','date',c?.due||'')}${choose('Related property','propertyId',options,c?.propertyId||payload.propertyId||'')}${area('Background (optional)','description',c?.description)}</div>`;submit=c?'Save case':'Create case';break}
 case 'update':title='Add case update';body=`<div class="form-grid"><div class="form-field wide">${field('Update title','title','text','','required maxlength="100"')}</div>${area('What happened?','body','')}${field('Date','date','date',today(),'required')}</div>`;submit='Save update';break;
+case 'workRota':{
+ const panel=rotaPanel(payload);
+ title=panel.title;body=panel.body;form=false;
+ break;
+}
 case 'calendarSync':{
  const config=calendarConfig();
  title='Apple Calendar sync';
@@ -572,10 +682,13 @@ case 'calendarSync':{
  }
  break;
 }
-case 'backup':title='Backup & privacy';form=false;body=`<div class="private-caution">${I('lock')} AMP records stay in this browser on this device. Optional calendar sync sends only the selected calendar entries. Browser storage is not encrypted. Anyone who has access to this unlocked browser profile may be able to read it.</div><div class="action-area"><button class="outline-btn" data-action="calendarSync">${I('calendar')} Apple Calendar sync</button><button class="action-btn" data-action="exportAll">${I('download')} Export everything</button><button class="outline-btn" data-action="importMissing">${I('upload')} Add missing details</button><button class="outline-btn" data-action="importAll">${I('upload')} Replace everything from backup</button></div><p class="brief-note">Export includes your saved properties, transactions, habits, cases, goals, planner tasks, locally attached documents, tax settings, profile, photos and earned badges. Store the JSON file securely. New backups require this updated app to restore. Add missing details fills empty mortgage and tax fields while keeping newer activity. Replace everything is a full restore that replaces all current AMP data; check the backup before proceeding.</p><div class="action-area"><button class="outline-btn" data-action="exportRecovery">${I('download')} Download pre-restore recovery</button></div><p class="brief-note">Restore validates the backup and keeps a full recovery copy before replacing anything. If there is not enough storage for recovery, it stops. Download and verify an export before any app update.</p><div class="divider"></div><h3>Soundtrack</h3><p class="brief-note" data-audio-selection role="status">Current: Locked In</p><div class="action-area"><button class="outline-btn" type="button" data-audio-import>Choose audio file</button><button class="outline-btn" type="button" data-audio-reset disabled>Restore Locked In</button></div><p class="brief-note">MP3, M4A or WAV, up to 12 MB and 4 minutes. Your file stays on this device and is not included in AMP backups.</p><div class="divider"></div><button class="danger-btn" data-action="eraseAll">${I('trash')} Erase all AMP data on this device</button>`;break;
+case 'backup':title='Backup & privacy';form=false;body=`<div class="private-caution">${I('lock')} AMP records stay in this browser on this device. Apple Calendar sync sends only selected entries. Work rota links and shifts stay out of backups and Apple Calendar. A linked rota refreshes directly from your calendar provider. Browser storage is not encrypted. Anyone who has access to this unlocked browser profile may be able to read it.</div><div class="action-area"><button class="outline-btn" data-action="workRota">${I('calendar')} Work rota</button><button class="outline-btn" data-action="calendarSync">${I('calendar')} Apple Calendar sync</button><button class="action-btn" data-action="exportAll">${I('download')} Export everything</button><button class="outline-btn" data-action="importMissing">${I('upload')} Add missing details</button><button class="outline-btn" data-action="importAll">${I('upload')} Replace everything from backup</button></div><p class="brief-note">Export includes your saved properties, transactions, habits, cases, goals, planner tasks, locally attached documents, tax settings, profile, photos and earned badges. Store the JSON file securely. New backups require this updated app to restore. Add missing details fills empty mortgage and tax fields while keeping newer activity. Replace everything is a full restore that replaces all current AMP data; check the backup before proceeding.</p><div class="action-area"><button class="outline-btn" data-action="exportRecovery">${I('download')} Download pre-restore recovery</button></div><p class="brief-note">Restore validates the backup and keeps a full recovery copy before replacing anything. If there is not enough storage for recovery, it stops. Download and verify an export before any app update.</p><div class="divider"></div><h3>Soundtrack</h3><p class="brief-note" data-audio-selection role="status">Current: Locked In</p><div class="action-area"><button class="outline-btn" type="button" data-audio-import>Choose audio file</button><button class="outline-btn" type="button" data-audio-reset disabled>Restore Locked In</button></div><p class="brief-note">MP3, M4A or WAV, up to 12 MB and 4 minutes. Your file stays on this device and is not included in AMP backups.</p><div class="divider"></div><button class="danger-btn" data-action="eraseAll">${I('trash')} Erase all AMP data on this device</button>`;break;
 default:return}
-ui.modal={kind,...payload};$('#modalContent').innerHTML=`<div class="modal-inside"><div class="modal-head"><h2>${E(title)}</h2><button class="modal-close" data-action="closeModal" aria-label="Close">${I('close')}</button></div>${form?`<form id="modalForm" data-form="${E(kind)}">${body}<div class="form-actions"><button class="outline-btn" type="button" data-action="closeModal">Cancel</button><button class="action-btn" type="submit">${I('check')} ${E(submit)}</button></div></form>`:body}</div>`;const m=$('#modal');if(!m.open)m.showModal();if(kind==='profile'){setPhotoBusy(profileBusy);if(profileError)for(const button of $$('#modalForm button:not([data-action="closeModal"])'))button.disabled=true;renderPhotos()}}
-function closeModal(){const m=$('#modal');if(m.open)m.close();ui.modal=null}
+ui.modal={kind,...payload};$('#modalContent').innerHTML=`<div class="modal-inside"><div class="modal-head"><h2>${E(title)}</h2><button class="modal-close" data-action="closeModal" aria-label="Close">${I('close')}</button></div>${form?`<form id="modalForm" data-form="${E(kind)}">${body}<div class="form-actions"><button class="outline-btn" type="button" data-action="closeModal">Cancel</button><button class="action-btn" type="submit">${I('check')} ${E(submit)}</button></div></form>`:body}</div>`;const m=$('#modal');if(!m.open)m.showModal();if(kind==='workRota')m.scrollTop=0;if(kind==='profile'){setPhotoBusy(profileBusy);if(profileError)for(const button of $$('#modalForm button:not([data-action="closeModal"])'))button.disabled=true;renderPhotos()}}
+function clearRotaInput(){
+ if(ui.modal?.kind==='workRota')$('#modalContent').innerHTML='';
+}
+function closeModal(){const m=$('#modal');clearRotaInput();if(m.open)m.close();ui.modal=null}
 function handleSubmit(event){if(ui.restoreBusy){event.preventDefault();toast('Wait for the current backup operation to finish.');return}if(handleReviewSubmit(event))return;if(handleTaxSubmit(event))return;if(event.target.id!=='modalForm')return;event.preventDefault();const f=event.target,data=Object.fromEntries(new FormData(f).entries()),kind=ui.modal?.kind,id=ui.modal?.id;let message='Saved';if(kind==='profile'){saveProfileDetails(f);return}if(kind==='badgePoints'){saveBadgePoints(f,id);return}if(kind==='plannerTask'){plannerSubmit(data,id);return}if(kind==='wealthRoad'){submitWealthRoad(data);return}if(kind==='calendarSync'){setupCalendar(data);return}switch(kind){
 case 'goal':{const target=app.goals.find(g=>g.id===id);if(!data.name.trim())return;if(target){Object.assign(target,{name:data.name.trim().slice(0,100),description:data.description.slice(0,1200),due:data.due,related:data.related});message='Goal updated'}else{const g={id:uid(),name:data.name.trim().slice(0,100),description:data.description.slice(0,1200),due:data.due,related:data.related,archived:false,steps:[],createdAt:today()};app.goals.push(g);ui.goalId=g.id;message='Journey created'}break}
 case 'step':{const g=app.goals.find(g=>g.id===id);if(!g||!data.name.trim())return;const s=g.steps.find(s=>s.id===ui.modal.step);if(s){Object.assign(s,{name:data.name.trim().slice(0,130),due:data.due,note:data.note.slice(0,1200)});message='Checkpoint updated'}else{g.steps.push({id:uid(),name:data.name.trim().slice(0,130),due:data.due,note:data.note.slice(0,1200),done:false});message='Checkpoint added'}break}
@@ -607,6 +720,36 @@ case 'backTax':if(ui.taxDirty&&!confirm('Leave without saving your tax changes?'
 case 'exportRecovery':exportRecovery();break;
 case 'closeModal':closeModal();break;
 case 'backup':modalForm('backup');break;
+case 'workRota':modalForm('workRota');break;
+case 'rotaSource':{
+ const source=b.dataset.value,draft=ui.modal.draft;
+ if(!ui.modal.review&&$('#rotaInput')&&(ui.modal.source||'paste')===source)return;
+ modalForm('workRota',{source});
+ if(source==='paste'&&draft)$('#rotaInput').value=draft;
+ break;
+}
+case 'rotaPreview':previewRota(b);break;
+case 'rotaRefresh':refreshRota(true);break;
+case 'rotaSave':{
+ try{
+  ui.modal.review.save($('#rotaMode')?.value==='days');
+  closeModal();updateRotaViews();toast(rota.current.source==='feed'?'Rota linked.':'Shifts saved on this device.');
+ }catch(error){rotaError(error.message)}
+ break;
+}
+case 'rotaClear':{
+ if(!confirm('Remove all saved work shifts and any rota link from this device? Your planner tasks will stay.'))break;
+ try{rota.clear();closeModal();updateRotaViews();toast('Rota cleared.')}catch(error){rotaError(error.message)}
+ break;
+}
+case 'rotaDay':{
+ if(ui.taxDirty&&!confirm('Leave without saving your tax changes?'))break;
+ ui.taxDirty=false;
+ ui.plannerDate=b.dataset.date===today()?null:b.dataset.date;
+ closeModal();go('home');
+ $('.planner-card')?.scrollIntoView?.({block:'center'});
+ break;
+}
 case 'calendarSync':modalForm('calendarSync');break;
 case 'syncCalendarNow':calendarSent=null;syncCalendar();break;
 case 'disconnectCalendar':disconnectCalendar();break;
@@ -677,13 +820,14 @@ async function docDelete(id){const db=await openDB();if(ui.restoreBusy)throw Err
 async function clearDocs(){const db=await openDB();return new Promise((res,rej)=>{const req=db.transaction('documents','readwrite').objectStore('documents').clear();req.onsuccess=()=>res();req.onerror=()=>rej(req.error)})}
 async function eraseAllData(){
  if(profileBusy||ui.restoreBusy)return toast('Wait for the current photo or backup to finish.');
- if(!confirm('Erase ALL AMP data, including properties, habits, goals, admin cases, tax settings, documents, your profile, photos and badges, and any imported soundtrack? Export a backup first.'))return;
+ if(!confirm('Erase ALL AMP data, including properties, habits, goals, admin cases, tax settings, documents, your profile, photos and badges, any imported soundtrack and the saved work rota and link? Export a backup first.'))return;
  if(!confirm('Are you certain? This cannot be undone without your exported backup.'))return;
  ui.restoreBusy=true;
  try{
   await window.AMPSoundtrack?.clear();
   const db=await openDB();await new Promise((resolve,reject)=>{const tx=db.transaction(['documents','photos'],'readwrite');tx.oncomplete=resolve;tx.onabort=()=>reject(tx.error||Error('Could not erase documents and photos'));tx.onerror=()=>{};tx.objectStore('documents').clear();tx.objectStore('photos').clear()});
   await AMPBackup.clearRecovery();
+  rota.load();rota.clear();
   for(const key of [AMP_KEY,PROPERTY_KEY,TAX_KEY,TAX_RECOVERY_KEY,AMPProfile.storageKey,AMPAchievements.storageKey,AMPBackup.recoveryKey,AMPEnrichment.recoveryKey])localStorage.removeItem(key);
   app=freshApp();property={properties:[],transactions:[]};tax={version:1,years:{}};profile=AMPProfile.defaults();profileError='';achievements=AMPAchievements.defaults();achievementsError='';loadErrors=[];
   ui.taxOpen=false;ui.taxDirty=false;ui.page='home';ui.goalId=null;ui.caseId=null;ui.propertyId=null;closeModal();render();toast('AMP data erased from this device.');
@@ -827,13 +971,17 @@ $('.topbar').addEventListener('click',handleAction);
 $('#modal').addEventListener('click',handleAction);
 document.addEventListener('submit',handleSubmit);
 $('#modal').addEventListener('click',e=>{if(e.target.id==='modal')closeModal()});
-$('#modal').addEventListener('close',()=>{ui.modal=null});
+$('#modal').addEventListener('close',()=>{if(!$('#modal').open){clearRotaInput();ui.modal=null}});
 $('#achievementDialog').addEventListener('click',e=>{if(e.target.closest('[data-action="closeAchievement"]')||e.target.id==='achievementDialog')$('#achievementDialog').close()});
 $('#photoFile').addEventListener('change',async e=>{const target=ui.photoTarget;ui.photoTarget=null;await importPhoto(e.target.files?.[0],target);e.target.value=''});
 $('#importFile').addEventListener('change',async e=>{const mode=ui.importMode;ui.importMode=null;if(mode==='missing')await importMissing(e.target.files?.[0]);else await importAll(e.target.files?.[0]);e.target.value=''});
-window.addEventListener('storage',e=>{if(e.key===TAX_KEY){try{tax=JSON.parse(e.newValue)||{version:1,years:{}};if(!ui.taxDirty)render()}catch(err){}}else if(e.key===AMPAchievements.storageKey){loadAchievements();if(!ui.taxDirty)render()}else if(e.key===AMPProfile.storageKey){loadProfile();if(!ui.taxDirty)render()}else if(e.key===PROPERTY_KEY||e.key===AMP_KEY){load();if(e.key===AMP_KEY)reconcileAchievements();if(!ui.taxDirty)render()}});
+window.addEventListener('storage',e=>{if(e.key===AMPWorkRota.key||e.key===null){rota.load();updateRotaViews()}else if(e.key===TAX_KEY){try{tax=JSON.parse(e.newValue)||{version:1,years:{}};if(!ui.taxDirty)render()}catch(err){}}else if(e.key===AMPAchievements.storageKey){loadAchievements();if(!ui.taxDirty)render()}else if(e.key===AMPProfile.storageKey){loadProfile();if(!ui.taxDirty)render()}else if(e.key===PROPERTY_KEY||e.key===AMP_KEY){load();if(e.key===AMP_KEY)reconcileAchievements();if(!ui.taxDirty)render()}});
 document.addEventListener('input',e=>{if(e.target.closest('#taxForm')){ui.taxDirty=true;const el=$('#taxUnsaved');if(el)el.textContent=' Unsaved changes — save to update the estimate.'}});
 window.addEventListener('beforeunload',e=>{if(ui.taxDirty){e.preventDefault();e.returnValue=''}});
+document.addEventListener('visibilitychange',()=>refreshRota());
+window.addEventListener('online',()=>refreshRota());
+window.addEventListener('pageshow',()=>refreshRota());
+setInterval(()=>refreshRota(),60000);
 document.addEventListener('visibilitychange',resumeDailyCoach);
 window.addEventListener('pageshow',resumeDailyCoach);
 window.addEventListener('focus',resumeDailyCoach);

@@ -4,6 +4,20 @@ AMP is a browser-based personal dashboard for Property, Discipline, Life Admin a
 
 This profile/photo update builds on the published tax release of `parash-AMP/my-first-app` at commit `bf5f7619d3376e4ae13ad0f8f3958516fc537d1d`. It is source code only: no personal records, exported backups, email contents or document attachments are bundled.
 
+## Work rota
+
+Open **Dashboard → Work rota** or **Backup & privacy → Work rota**. Shifts appear alongside the daily planner. A blue dot marks work days on the week and month views of the Discipline calendar. Overnight shifts appear on both dates unless they finish exactly at midnight. Select a shift in the list to jump to its start date. Task counts and planned task time stay separate.
+
+Use only your own shift dates and times. Check the preview against the original rota before saving.
+
+- **Paste shifts** accepts one range per line, for example `18/12/2026 07:30–19:30` or `19 Dec 2026 19:30–07:30`. Include the year. Check any skipped lines and use Back to correct them.
+- **File** reads a personal iCalendar (.ics) file. Files and pasted text are snapshots. When shifts change, choose **Update rota**. By default this replaces shifts starting on the dates in the new import. Choose **Replace all saved shifts** for a complete replacement that removes omitted dates.
+- **Sync link** works only with a private HTTPS or webcal subscription that returns an iCalendar snapshot directly and allows cross-origin browser reads from AMP. A sign-in page cannot serve as a feed. AMP requests the link when you select **Review shifts** and stores it only after you select **Connect calendar**. The browser sends no sign-in cookies and follows no redirects. AMP checks for changes about every 15 minutes while visible and when reopened if due. **Refresh now** runs an immediate check. A successful snapshot replaces every saved shift, including cancellations. If the request or parsing fails, AMP keeps the last saved shifts and shows a warning.
+
+Use a dedicated shift calendar. Every timed event is treated as work. The importer reads individual shifts up to 24 hours in UK time at minute precision, converts UTC to UK time, and skips all-day entries. Recurring rules and unsupported time zones stop the import. Calendar limits are 1 MB and 2,000 events. Always check the original rota for last-minute changes.
+
+The separate `amp-work-rota-v1` browser record stores dates, times, source type, update time and the optional private feed link. Anyone with access to this browser profile may be able to read it. AMP discards titles, locations, notes and original pasted text when you finish the import. Shifts and the link are excluded from AMP backups, restores and outgoing Apple Calendar sync. **Clear saved rota** or **Disconnect and clear shifts** removes the local record. To revoke a link, use the provider’s settings.
+
 ## Profile and property photos
 
 Use the **Your profile** button beside Backup & privacy, or **Make it yours** on Home, to add an optional display name, a status of up to 160 characters and a profile photo. Photos save immediately; **Save profile** applies the name and status. On a property detail page, choose **Add photo**, **Change photo** or **Remove photo**. Each property has one photo, also shown as a thumbnail in the portfolio list. No theme/icon customisation is added, and existing habit checkmarks, goals, admin and tax calculations are retained. The separate Discipline rewards layer is described below.
@@ -104,7 +118,7 @@ Use Node.js 20 or newer for the verification suite:
 node --test tests/*.test.cjs
 ```
 
-The suite uses synthetic fixtures only; 143 tests pass in this packaged layout. It covers tax bands and allowances, losses, finance relief, pension/Gift Aid effects, payments on account, date filtering, separate-year settings, exact legacy-record preservation, corrupt/quota failures, complete backup validation, profile/photo preservation, failed/concurrent uploads, consistency awards, badge-only points and retroactive reviews, v1/v2 compatibility and restore rollback. A real-device backup/export/restore check is still needed; the automated IndexedDB tests use a transactional stub.
+The suite uses synthetic fixtures, including shift changes, cancellations, clock changes and failed refreshes. It covers tax bands and allowances, losses, finance relief, pension/Gift Aid effects, payments on account, date filtering, separate-year settings, exact legacy-record preservation, corrupt/quota failures, complete backup validation, profile/photo preservation, failed/concurrent uploads, consistency awards, badge-only points and retroactive reviews, v1/v2 compatibility and restore rollback. A real-device backup/export/restore check is still needed; the automated IndexedDB tests use a transactional stub.
 
 ## Files
 
