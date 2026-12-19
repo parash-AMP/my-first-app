@@ -513,7 +513,7 @@ function propertyEvidenceView(p){
  return `<div class="section-top"><h2>Document references</h2></div><div class="card"><p class="brief-note">${E(info.summary||'Mortgage terms found in documents. Check that they still apply.')}</p>${info.warning?`<p class="private-caution">${E(info.warning)}</p>`:''}<p class="brief-note">Your previously entered balance and repayment have been kept. The projection uses a dated balance and lender terms. Review imported figures before enabling it. Mortgage repayments are not automatically treated as tax-deductible interest.</p><div class="action-area">${links}</div></div>`;
 }
 // DISCIPLINE: defaults to month view, users can explore week / 6-month / year.
-const rotaLabels=Object.freeze({long:'Long day',late:'Late',core:'Core',support:'Support',flex:'Core Flex',training:'Training',leave:'Leave',off:'Off'});
+const rotaLabels=Object.freeze({long:'Long day',late:'Late',core:'Core',support:'Support',flex:'Core Flex',training:'Study',leave:'Leave',off:'Off'});
 const rotaColours={long:'#c9f469',late:'#abd4ff',core:'#a6ead3',support:'#ffd399',flex:'#ffd399',training:'#ffc4d8',leave:'#d7c5ff',off:'#b9c0c6'};
 function validateRotaFile(raw){
  const validDate=s=>typeof s==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(s)&&Number.isFinite(Date.parse(s+'T00:00:00Z'))&&new Date(s+'T00:00:00Z').toISOString().slice(0,10)===s;
