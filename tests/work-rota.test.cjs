@@ -1,0 +1,8 @@
+const {test}=require('node:test'),assert=require('node:assert/strict'),fs=require('node:fs'),vm=require('node:vm');
+const src=fs.readFileSync(require.resolve('../app.js'),'utf8').split('const rotaLabels=')[1].split('function rotaDay(date)')[0];
+const {validate,merge}=vm.runInNewContext('const rotaLabels='+src+';({validate:validateRotaFile,merge:mergeRotaDays})');
+const doc=(...days)=>({format:'amp-rota-v1',checkedOn:'2026-01-01',days});
+const day=(date,...entries)=>({date,entries});
+test('split days, leave and off are valid',()=>{const v=validate(doc(day('2026-01-01',{kind:'training',start:'09:00',end:'10:00'},{kind:'core',start:'10:00',end:'17:00',site:'Hub'}),day('2026-01-02',{kind:'off'}),day('2026-01-03',{kind:'leave'})));assert.equal(v.days.length,3);assert.equal(v.days[0].entries.length,2)});
+test('gaps, repeats, impossible dates, invalid types and invalid times fail',()=>{for(const d of [doc(day('2026-01-01',{kind:'off'}),day('2026-01-03',{kind:'off'})),doc(day('2026-01-01',{kind:'off'}),day('2026-01-01',{kind:'off'})),doc(day('2026-02-30',{kind:'off'})),doc(day('2026-01-01',{kind:'__proto__'})),doc(day('2026-01-01',{kind:'core',start:'30:00',end:'10:00'}))])assert.throws(()=>validate(d));});
+test('reimport replaces same date and preserves all other dates',()=>{const old={'2025-12-31':{entries:[{kind:'leave'}]},'2026-01-01':{entries:[{kind:'off'}]}};const a=merge(old,validate(doc(day('2026-01-01',{kind:'late',start:'13:00',end:'21:00'}))));assert.equal(a['2025-12-31'],old['2025-12-31']);assert.equal(a['2026-01-01'].entries[0].kind,'late');assert.equal(old['2026-01-01'].entries[0].kind,'off');});
