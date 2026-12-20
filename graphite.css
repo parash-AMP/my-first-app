@@ -181,11 +181,11 @@ html[data-look=graphite]{
 @media(max-width:760px){
   #mobileNav {
     --glass-edge: 6px;
-    --glass-count: 5;
+    --glass-count: 6;
     --glass-index: 0;
     --glass-cell: calc((100% - 2 * var(--glass-edge)) / var(--glass-count));
     display: grid;
-    grid-template-columns: repeat(5,minmax(0,1fr));
+    grid-template-columns: repeat(var(--glass-count),minmax(0,1fr));
     align-items: stretch;
     isolation: isolate;
     left: max(10px,env(safe-area-inset-left,0px));
@@ -212,6 +212,7 @@ html[data-look=graphite]{
   #mobileNav:has(.nav-item:nth-child(3).active){--glass-index:2}
   #mobileNav:has(.nav-item:nth-child(4).active){--glass-index:3}
   #mobileNav:has(.nav-item:nth-child(5).active){--glass-index:4}
+  #mobileNav:has(.nav-item:nth-child(6).active){--glass-index:5}
   #mobileNav::before {
     content: '';
     position: absolute;
