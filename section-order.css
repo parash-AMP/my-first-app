@@ -20,9 +20,9 @@
 .amp-order-editing .amp-order-block:not(.amp-order-lifted){animation:amp-jiggle .32s ease-in-out infinite alternate;transform-origin:center}
 .amp-order-editing .amp-order-block:nth-child(even){animation-delay:-.16s}
 .amp-order-editing .amp-order-block.amp-order-lifted{animation:none;position:relative;z-index:3;transform:translate3d(0,var(--amp-section-y,0px),0);outline:2px solid #a6ce68!important;box-shadow:0 10px 28px rgba(0,0,0,.2);background:var(--surface,#202126);pointer-events:none}
-@keyframes amp-jiggle{from{transform:rotate(-.34deg)}to{transform:rotate(.34deg)}}
+@keyframes amp-jiggle{from{transform:translateY(-.65px)}to{transform:translateY(.65px)}}
 @media(prefers-reduced-motion:reduce){.amp-order-editing .amp-order-block:not(.amp-order-lifted){animation:none}}
 
 .amp-order-editing .amp-order-controls:not(:focus-within){position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
-.amp-standalone-no-zoom,.amp-standalone-no-zoom body{touch-action:pan-x pan-y}
+.amp-standalone-no-zoom,.amp-standalone-no-zoom body{touch-action:pan-x pan-y;overflow-x:clip}
 @media(pointer:coarse){.amp-standalone-no-zoom :is(input:not([type="checkbox"]):not([type="radio"]),select,textarea){font-size:max(16px,1em)!important}}
