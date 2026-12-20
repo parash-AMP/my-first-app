@@ -12,7 +12,7 @@
   <link rel="icon" href="amp-graphite-192.png" type="image/png">
   <link rel="apple-touch-icon" sizes="180x180" href="amp-graphite-180.png">
   <link rel="stylesheet" href="styles.css?v=20261213-lockedin1">
-  <link rel="stylesheet" href="graphite.css?v=7">
+  <link rel="stylesheet" href="graphite.css?v=8">
   <title>AMP — Personal Space</title>
 </head>
 <body>
@@ -50,6 +50,14 @@
   <link rel="stylesheet" href="section-order.css?v=3">
   <script defer src="section-order.js?v=3"></script>
   <style>
+    .amp-app-grid{display:grid;grid-template-columns:repeat(2,minmax(0,120px));gap:clamp(24px,9vw,62px);justify-content:center;margin:8px auto 35px;padding:24px 16px;max-width:440px}
+    .amp-app-tile{display:grid;justify-items:center;align-content:start;gap:10px;min-width:0;text-decoration:none;color:inherit;font-weight:700;font-size:.92rem;padding:8px 4px;border-radius:16px;text-align:center}
+    .amp-app-tile:focus-visible{outline:2px solid currentColor;outline-offset:4px}
+    .amp-app-icon{width:76px;height:76px;display:grid;place-items:center;border-radius:21px;box-shadow:0 7px 15px #0003;transition:transform .14s ease}
+    .amp-app-tile:active .amp-app-icon{transform:scale(.94)}
+    .amp-app-youtube{background:#f8f7f8}
+    .amp-app-instagram{background:radial-gradient(circle at 15% 105%,#fdf398 0%,#fdac47 27%,#ed4b74 43%,#a939a9 68%,#5652c9 100%)}
+    @media(prefers-reduced-motion:reduce){.amp-app-icon{transition:none}.amp-app-tile:active .amp-app-icon{transform:none}}
     .amp-flight-open,.amp-flight-open body{overflow:hidden}
     .amp-flight-dialog{box-sizing:border-box;position:fixed;inset:0;margin:auto;padding:0;width:min(calc(100% - 24px),560px);max-width:none;height:min(calc(100dvh - 28px),820px);max-height:none;border:1px solid #3c4147;border-radius:22px;background:#17191d;color:#f1f4ed}
     .amp-flight-dialog[open]{display:grid;grid-template-rows:auto minmax(0,1fr)}
@@ -62,6 +70,6 @@
       .amp-flight-bar{padding-top:max(8px,env(safe-area-inset-top))}
     }
   </style>
-  <script defer src="app.js?v=20261220-inline-flight1"></script>
+  <script defer src="app.js?v=20261220-app-launcher1"></script>
 </body>
 </html>
