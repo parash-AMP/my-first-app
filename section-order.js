@@ -4,7 +4,7 @@
   const key=page=>'amp-section-order-v1:'+page;
   const blocks=root=>Array.from(root.children).filter(el=>el.classList.contains('amp-order-block'));
   const ids=root=>blocks(root).map(el=>el.dataset.ampOrder);
-  let editPage=null, drag=null, frame=0;
+  let editPage=null, editStart='', exitEditor=null, drag=null, frame=0;
   function stored(page){
     if(!pages.has(page))return [];
     try{const value=JSON.parse(window.localStorage.getItem(key(page))||'[]');return Array.isArray(value)?value.filter(x=>typeof x==='string').slice(0,30):[]}catch{return []}
@@ -101,9 +101,10 @@
     if(d.kind==='pointer'&&d.root.hasPointerCapture?.(d.id))d.root.releasePointerCapture(d.id);
     if(!d.active||!d.root.isConnected)return;
     d.root.classList.remove('amp-order-dragging');
-    if(!commit){apply(d.root,d.original);arrows(d.root);announce(d.root,'Move cancelled.');return}
+    if(!commit){apply(d.root,d.original);arrows(d.root);announce(d.root,'Move cancelled.');d.refresh();return}
     if(ids(d.root).join('|')!==d.original.join('|'))save(d.root,d.page,d.original,d.section);
     else announce(d.root,'Section order unchanged.');
+    d.refresh();
   }
   function eligible(root,target){
     if(!(target instanceof Element))return null;
@@ -113,9 +114,9 @@
     if(target.closest('a,button,input,textarea,select,label,summary,[role="button"],[contenteditable],.amp-order-controls,.scroll-x'))return null;
     return section;
   }
-  function start(root,page,section,kind,id,x,y,setEditing,fromHandle){
+  function start(root,page,section,kind,id,x,y,setEditing,refresh,fromHandle){
     if(drag)return;
-    const d={root,page,section,kind,id,x,y,startX:x,startY:y,direction:0,translate:0,original:ids(root),active:false};
+    const d={root,page,section,kind,id,x,y,startX:x,startY:y,direction:0,translate:0,original:ids(root),refresh,active:false};
     drag=d;
     if(kind==='pointer'){try{root.setPointerCapture(id)}catch{drag=null;return}}
     d.timer=window.setTimeout(()=>{
@@ -142,43 +143,47 @@
   function mount(root,page){
     if(!root||!pages.has(page))return;
     const group=blocks(root);
-    if(group.length<2){editPage=null;return;}
-    if(editPage!==page)editPage=null;
-    const defaults=ids(root);
+    if(group.length<2){editPage=null;editStart='';exitEditor=null;return;}
+    if(editPage!==page){editPage=null;editStart='';}
     apply(root,stored(page));
-    const toolbar=document.createElement('div');
-    toolbar.className='amp-order-toolbar';
-    const instructions=document.createElement('span');instructions.className='amp-order-instructions';instructions.textContent='Hold a section and slide it, or use the up and down buttons.';
-    const live=document.createElement('span');live.className='amp-order-status sr-only';live.setAttribute('role','status');
-    const toggle=makeButton('Arrange sections','outline-btn mini-btn',()=>setEditing(editPage!==page));
-    const reset=makeButton('Reset order','outline-btn mini-btn',()=>{
-      finish(false);
-      try{window.localStorage.removeItem(key(page));apply(root,defaults);arrows(root);announce(root,'Default order restored for this page.');}
-      catch{announce(root,'This device could not reset the layout.')}
-    });
-    toolbar.append(toggle,reset,instructions,live);
+    const toolbar=document.createElement('div');toolbar.className='amp-order-toolbar';
+    const live=document.createElement('span');live.className='amp-order-status';live.setAttribute('role','status');
+    const done=makeButton('Done','outline-btn amp-order-done',()=>setEditing(false));
+    done.hidden=true;
+    toolbar.append(done,live);
     root.insertBefore(toolbar,blocks(root)[0]);
     function setEditing(on){
-      if(!on)finish(false);
-      editPage=on?page:null;
+      if(on){
+        if(editPage!==page)editStart=ids(root).join('|');
+        editPage=page;
+        exitEditor={root,close:()=>setEditing(false)};
+      }else{
+        editPage=null;editStart='';exitEditor=null;
+      }
       root.classList.toggle('amp-order-editing',on);
-      toggle.textContent=on?'Done':'Arrange sections';
-      toggle.setAttribute('aria-pressed',String(on));
-      reset.hidden=instructions.hidden=!on;
+      done.hidden=!on||ids(root).join('|')===editStart;
       arrows(root);
+    }
+    function refresh(){
+      if(editPage!==page)return;
+      const changed=ids(root).join('|')!==editStart;
+      done.hidden=!changed;
+      if(!changed)setEditing(false);
     }
     for(const section of group){
       const label=section.dataset.orderLabel;
       const row=document.createElement('div');row.className='amp-order-controls';
       const hold=makeButton('⠿  '+label,'amp-order-hold',null,'Hold and slide '+label);
-      const up=makeButton('↑','amp-order-up',()=>nudge(root,page,section,-1,up),'Move '+label+' up');
-      const down=makeButton('↓','amp-order-down',()=>nudge(root,page,section,1,down),'Move '+label+' down');
+      const up=makeButton('↑','amp-order-up',()=>{nudge(root,page,section,-1,up);refresh()},'Move '+label+' up');
+      const down=makeButton('↓','amp-order-down',()=>{nudge(root,page,section,1,down);refresh()},'Move '+label+' down');
       hold.addEventListener('contextmenu',event=>event.preventDefault());
       hold.addEventListener('keydown',event=>{
         if(event.key==='ArrowUp'||event.key==='ArrowDown'){
-          event.preventDefault();nudge(root,page,section,event.key==='ArrowUp'?-1:1,hold);
+          event.preventDefault();nudge(root,page,section,event.key==='ArrowUp'?-1:1,hold);refresh();
         }
       });
+      const lead=section.querySelector('h2,h3')||section.firstElementChild;
+      if(lead&&!lead.matches('button,a,input,select,textarea,[tabindex]')){lead.tabIndex=0;lead.setAttribute('aria-keyshortcuts','Alt+ArrowUp Alt+ArrowDown');}
       row.append(hold,up,down);section.prepend(row);
     }
     let quiet=null;
@@ -195,7 +200,7 @@
     root.addEventListener('pointerdown',event=>{
       if(event.pointerType==='touch'||event.isPrimary===false||event.button!==0)return;
       const section=eligible(root,event.target);
-      if(section)start(root,page,section,'pointer',event.pointerId,event.clientX,event.clientY,setEditing,!!event.target.closest('.amp-order-hold'));
+      if(section)start(root,page,section,'pointer',event.pointerId,event.clientX,event.clientY,setEditing,refresh,!!event.target.closest('.amp-order-hold'));
     });
     root.addEventListener('pointermove',event=>{
       if(drag?.root===root&&drag.kind==='pointer'&&drag.id===event.pointerId)movement(event.clientX,event.clientY);
@@ -212,7 +217,7 @@
     root.addEventListener('touchstart',event=>{
       if(event.touches.length!==1){if(drag?.root===root)release(false);return;}
       const section=eligible(root,event.target),t=event.changedTouches[0];
-      if(section&&t)start(root,page,section,'touch',t.identifier,t.clientX,t.clientY,setEditing,!!event.target.closest('.amp-order-hold'));
+      if(section&&t)start(root,page,section,'touch',t.identifier,t.clientX,t.clientY,setEditing,refresh,!!event.target.closest('.amp-order-hold'));
     },{passive:true});
     root.addEventListener('touchmove',event=>{
       if(drag?.root!==root||drag.kind!=='touch')return;
@@ -232,10 +237,29 @@
       release(true);
     },{passive:false});
     root.addEventListener('touchcancel',()=>{if(drag?.root===root&&drag.kind==='touch')release(false);});
-    root.addEventListener('keydown',event=>{if(event.key==='Escape'&&drag){event.preventDefault();finish(false)}});
+    root.addEventListener('keydown',event=>{
+      if(event.key==='Escape'&&editPage===page){event.preventDefault();finish(false);setEditing(false);return;}
+      if(event.altKey&&(event.key==='ArrowUp'||event.key==='ArrowDown')){
+        const section=eligible(root,event.target);if(!section)return;
+        event.preventDefault();if(editPage!==page)setEditing(true);
+        nudge(root,page,section,event.key==='ArrowUp'?-1:1,event.target);refresh();
+      }
+    });
     setEditing(editPage===page);
+  }
+  document.addEventListener('click',event=>{
+    const open=exitEditor;
+    if(!open||drag||!(event.target instanceof Element))return;
+    if(!open.root.contains(event.target)||!event.target.closest('[data-amp-order], .amp-order-toolbar'))open.close();
+  },true);
+  // Lock accidental gestures in the Home Screen app, not browser tabs or system Zoom.
+  if(window.matchMedia('(display-mode: standalone)').matches||window.navigator.standalone===true){
+    document.documentElement.classList.add('amp-standalone-no-zoom');
+    const stopZoom=event=>{if(event.cancelable)event.preventDefault();};
+    for(const type of ['gesturestart','gesturechange'])document.addEventListener(type,stopZoom,{passive:false});
+    document.addEventListener('touchstart',event=>{if(event.touches.length>1)stopZoom(event);},{passive:false});
   }
   window.addEventListener('blur',()=>finish(false));
   window.addEventListener('pagehide',()=>finish(false));
-  window.AMPSectionOrder=Object.freeze({mount,preview,beforeRender:()=>finish(false)});
+  window.AMPSectionOrder=Object.freeze({mount,preview,beforeRender:()=>{finish(false);exitEditor=null}});
 })();
