@@ -15,4 +15,10 @@
 .amp-order-up,.amp-order-down{width:44px;flex:none}
 .amp-order-lifted{outline:2px solid #9ac25a!important}
 .amp-order-lifted .amp-order-hold{cursor:grabbing}
-.amp-order-ghost{position:fixed;z-index:3000;left:50%;transform:translate(-50%,-50%);max-width:min(78vw,340px);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;padding:8px 15px;pointer-events:none;color:#121611;background:#d8f698;border-radius:12px;box-shadow:0 4px 14px #0006;font-weight:750}
+
+.amp-order-block :is(h2,h3,.eyebrow){user-select:none;-webkit-user-select:none;-webkit-touch-callout:none}
+.amp-order-editing .amp-order-block:not(.amp-order-lifted){animation:amp-jiggle .32s ease-in-out infinite alternate;transform-origin:center}
+.amp-order-editing .amp-order-block:nth-child(even){animation-delay:-.16s}
+.amp-order-editing .amp-order-block.amp-order-lifted{animation:none;position:relative;z-index:3;transform:translate3d(0,var(--amp-section-y,0px),0);outline:2px solid #a6ce68!important;box-shadow:0 10px 28px rgba(0,0,0,.2);background:var(--surface,#202126);pointer-events:none}
+@keyframes amp-jiggle{from{transform:rotate(-.34deg)}to{transform:rotate(.34deg)}}
+@media(prefers-reduced-motion:reduce){.amp-order-editing .amp-order-block:not(.amp-order-lifted){animation:none}}
