@@ -1,0 +1,203 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="description" content="A tap-to-fly memory arcade game. Memorise the code, then fly the right gates.">
+<meta name="theme-color" content="#111216">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
+<title>AMP Flight | Memory Arcade</title>
+<style>
+:root{color-scheme:dark;--bg:#111216;--ink:#f1f4ed;--dim:#b4b9b0;--line:#363638;--lime:#d9fa8a;--panel:#202124;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif}
+*{box-sizing:border-box}body{margin:0;background:radial-gradient(ellipse at 50% 0%,#252830 0%,var(--bg) 60%);color:var(--ink);min-height:100svh}main{touch-action:pan-x pan-y;width:min(100%,520px);margin:auto;padding:max(16px,env(safe-area-inset-top)) 15px max(16px,env(safe-area-inset-bottom))}
+header{display:flex;align-items:center;justify-content:space-between;gap:14px;margin:4px 2px 12px}.brand{display:flex;align-items:center;gap:12px}.logo{width:38px;height:38px;display:grid;place-items:center;background:var(--lime);color:#181d11;border-radius:12px;font-size:24px;font-weight:850;transform:rotate(-7deg)}h1{font-size:22px;line-height:1;margin:0;letter-spacing:-.035em}.small{font-size:12px;font-weight:750;letter-spacing:.12em;color:var(--dim);text-transform:uppercase;margin:4px 0 0}.pill{border:1px solid #484948;border-radius:999px;font-size:12px;font-weight:750;text-transform:uppercase;letter-spacing:.10em;padding:7px 10px;color:var(--lime);white-space:nowrap}
+.score{display:grid;grid-template-columns:repeat(3,1fr);border:1px solid var(--line);border-radius:15px;background:#1b1c21;margin-bottom:10px}.score div{padding:8px 10px;display:flex;align-items:center;justify-content:space-between;gap:5px}.score div+div{border-left:1px solid var(--line)}.score span{font-size:12px;font-weight:750;color:var(--dim)}.score strong{font-size:18px;font-variant-numeric:tabular-nums}
+.stage{position:relative;overflow:hidden;isolation:isolate;width:100%;height:clamp(335px,calc(100svh - 190px),580px);border:1px solid #46494d;border-radius:22px;background:#191c25;touch-action:manipulation;user-select:none;-webkit-user-select:none}
+canvas{width:100%;height:100%;display:block;touch-action:none}.overlay{position:absolute;inset:0;display:grid;place-items:center;padding:17px;background:#1214136b}.overlay[hidden]{display:none}.card{width:min(100%,400px);padding:17px;border:1px solid #626956;border-radius:21px;background:linear-gradient(145deg,#2b302e,#191c20 70%);box-shadow:0 14px 46px #0008;text-align:center}.card h2{font-size:clamp(24px,6vw,34px);line-height:1.03;letter-spacing:-.045em;margin:8px 0 9px}.card p:not(.small){font-size:16px;line-height:1.35;color:#d7dbd2;margin:0 0 14px}.card p.small{color:var(--lime);margin:0}.code{display:flex;flex-wrap:wrap;justify-content:center;gap:6px;margin:14px auto}.tile{width:37px;height:39px;border-radius:9px;font-size:22px;display:grid;place-items:center;color:#15171b;font-weight:900}.tile[data-n="0"]{background:#daff91}.tile[data-n="1"]{background:#a4dbff}.tile[data-n="2"]{background:#f2adfd}.tile[data-n="3"]{background:#ffca92}.tile{width:auto;min-width:50px;height:46px;padding:4px 7px;gap:0;font-size:19px}.tile small{font-size:10px}.recap{display:grid;gap:5px;margin:0 0 11px;text-align:left}.task{border-radius:8px;background:#191d20;padding:6px 9px;display:flex;gap:8px;align-items:baseline;font-size:13px}.task b{min-width:62px;font-size:12px}.task span{color:#e3e7dd}.card p.note{font-size:12px;color:#bfc6b9;margin:9px 0 0}.overlay{overflow:auto}
+button{border:0;border-radius:11px;font:inherit;font-weight:800;min-height:46px;cursor:pointer}.primary{width:100%;padding:10px 12px;background:var(--lime);color:#1a210d}.primary:focus-visible,.ghost:focus-visible{outline:2px solid white;outline-offset:3px}.primary:active{background:#c5e57d}.ghost{font-size:14px;color:#edf1e9;background:#222529;padding:5px 12px;min-height:38px;border:1px solid #565b55}.foot{display:flex;justify-content:space-between;align-items:center;gap:9px;margin-top:9px}.foot p{font-size:13px;color:var(--dim);margin:0}.callout{position:absolute;left:12px;top:12px;background:#161819e8;border:1px solid #626956;border-radius:9px;color:#edf1e9;padding:6px 9px;font-size:13px;font-weight:750;pointer-events:none}.callout[hidden]{display:none}
+</style>
+</head>
+<body><main>
+<header><div class="brand"><div class="logo" aria-hidden="true">✓</div><div><h1>AMP Flight</h1><p class="small">Memory Arcade</p></div></div><button id="variant" class="ghost" type="button" aria-pressed="false">Memory mode</button></header>
+<div class="score"><div><span id="round-label">PIPES</span><strong id="round">1</strong></div><div><span>SCORE</span><strong id="score">0</strong></div><div><span>BEST</span><strong id="best">0</strong></div></div>
+<section class="stage" aria-label="AMP Flight play area">
+<canvas id="screen" width="360" height="510" aria-label="Flight track. Tap or press Space to flap."></canvas>
+<div class="callout" id="callout" hidden></div>
+<div class="overlay" id="overlay"><div class="card" id="card"></div></div>
+</section>
+<div class="foot"><p>Tap to flap. Release to fall. Space works too.</p><button id="pause" class="ghost" type="button" hidden>Pause</button></div>
+</main>
+<script>
+'use strict';
+const targets=[
+ {symbol:'●',name:'Gym',gate:'GYM',color:'#daff91',target:'Gym habit',action:'Pick a slot for your next gym session.'},
+ {symbol:'▲',name:'Portfolio',gate:'PORTFOLIO',color:'#a4dbff',target:'Portfolio practice',action:'Write three lines for one evidence entry.'},
+ {symbol:'◆',name:'Journal',gate:'JOURNAL',color:'#f2adfd',target:'Journal',action:'Write one honest sentence about today.'},
+ {symbol:'■',name:'Screen time',gate:'SCREEN',color:'#ffca92',target:'Screen-time limit',action:'Check Screen Time; put the phone away for your next task.'}
+];
+const centres=[106,255,404],halfGap=52,W=360,H=510,craftX=90,gateW=78,radius=10;
+function dailySeed(){const d=new Date();return d.getFullYear()*10000+(d.getMonth()+1)*100+d.getDate()}
+function random(seed){return ()=>{seed=(Math.imul(seed,1664525)+1013904223)>>>0;return seed/4294967296}}
+function plan(seed,round){
+ const rnd=random((seed^Math.imul(round,2654435761))>>>0);
+ const len=Math.min(2+round,8);
+ const shuffle=items=>{for(let i=items.length-1;i>0;i--){const j=Math.floor(rnd()*(i+1));[items[i],items[j]]=[items[j],items[i]]}return items};
+ const ids=targets.map((_,i)=>i),seq=[];
+ while(seq.length<len)seq.push(...shuffle(ids.slice()));
+ seq.length=len;
+ const gates=seq.map((expected,i)=>{
+    const other=shuffle(ids.filter(id=>id!==expected));
+    const lanes=shuffle([expected,...other.slice(0,2)]);
+    return {expected,lanes,x:392+i*313,checked:false};
+ });
+ return {seq,gates};
+}
+function judge(g,y){const lane=centres.findIndex(c=>Math.abs(c-y)<=halfGap-radius);return lane<0?'rail':g.lanes[lane]===g.expected?'pass':'wrong'}
+const q=s=>document.querySelector(s),cv=q('#screen'),ctx=cv.getContext('2d'),ov=q('#overlay'),card=q('#card'),pb=q('#pause'),cue=q('#callout');
+let mode='intro',round=1,score=0,best=0,gates=[],seq=[],y=255,vy=0,time=0,progress=0,generation=0,last=0,stars=[],newHigh=false;
+try{best=Number(localStorage.getItem('amp-flight-best')||0)||0}catch{}
+const seed=dailySeed(),starRand=random(27881);for(let i=0;i<64;i++)stars.push([starRand()*W,starRand()*H,starRand()*.65+.14,starRand()*1.25+.3]);
+function hud(){q('#round').textContent=round;q('#score').textContent=score;q('#best').textContent=best}
+function taskRows(ids){
+ const rows=[...new Set(ids)].slice(0,3).map(n=>{
+   const t=targets[n];
+   return '<div class="task"><b style="color:'+t.color+'">'+t.name+'</b><span>'+t.action+'</span></div>';
+ }).join('');
+ return rows?'<div class="recap" aria-label="Real-life next steps">'+rows+'</div>':'';
+}
+function panel(label,title,body,button,action,showSeq=false,recap=[]){
+ ov.hidden=false;
+ const code=showSeq?'<div class="code" aria-label="'+seq.map(n=>targets[n].name).join(', ')+'">'+seq.map(n=>'<span class="tile" data-n="'+n+'">'+targets[n].symbol+'<small>'+targets[n].name+'</small></span>').join('')+'</div>':'';
+ card.innerHTML='<p class="small">'+label+'</p><h2>'+title+'</h2><p>'+body+'</p>'+code+taskRows(recap)+(button?'<button class="primary" type="button">'+button+'</button>':'')+(recap.length?'<p class="note">Game score only. AMP habits are unchanged.</p>':'');
+ const b=card.querySelector('button');if(b)b.onclick=action;
+}
+function setup(){({seq,gates}=plan(seed,round));y=255;vy=0;time=0;progress=0;cue.hidden=true;pb.hidden=true;hud()}
+function intro(){mode='intro';round=1;score=0;newHigh=false;setup();panel('Target run','Fly your targets.','Memorise the order, then fly through the matching AMP targets. Get a real-life next step after your run.','Start flight',memorise)}
+function memorise(){
+ mode='memory';setup();const tag=++generation;
+ panel('Memorise','Remember the order.',round===1?'Three targets. Remember their order.':'More gates this round. Stay sharp.',null,null,true);
+ setTimeout(()=>{if(mode==='memory'&&tag===generation)ready()},Math.min(4900,2450+(round-1)*420));
+}
+function ready(){mode='ready';panel('Code hidden','Ready to fly?','Tap again to climb. Let go to drop into a lower gate.','Take off',launch)}
+function launch(){mode='fly';ov.hidden=true;pb.hidden=false;pb.textContent='Pause';cue.hidden=false;cue.textContent='Gate 1 of '+seq.length;vy=-95;last=performance.now()}
+function flap(){if(mode==='fly'){vy=variant==='classic'?-218:-153;flapAt=time}}
+function pause(){if(mode==='fly'){mode='pause';pb.hidden=true;panel('Paused','On hold.','Your position is saved for this run.','Resume',()=>{mode='fly';last=performance.now();ov.hidden=true;pb.hidden=false})}}
+function end(reason,g){mode='lost';generation++;pb.hidden=true;cue.hidden=true;const note=g?'Gate '+(progress+1)+' was '+targets[g.expected].name+' ('+targets[g.expected].target+'). ':'';
+panel(newHigh?'New personal best':'Run complete',score+' '+(score===1?'gate':'gates')+' cleared',note+(reason==='wrong'?'You took a different gate.':reason==='rail'?'Aim for the middle of the opening.':'Tap just before you sink too low.'),'Fly again',()=>{round=1;score=0;newHigh=false;memorise()},false,progress?seq.slice(0,progress):g?[g.expected]:[]);}
+function step(dt){
+ time+=dt;vy=Math.min(295,vy+400*dt);y+=vy*dt;
+ if(y>H-20){end('floor');return}
+ if(y<19){y=19;vy=0}
+ const speed=Math.min(170,115+(round-1)*8);
+ for(const g of gates){
+   g.x-=speed*dt;if(g.checked)continue;
+   if(g.x+gateW>=craftX-radius && g.x<=craftX+radius){
+     const result=judge(g,y);
+     if(result!=='pass'){end(result,g);return}
+   }else if(g.x+gateW<craftX-radius){
+     g.checked=true;progress++;score++;
+     if(score>best){best=score;newHigh=true;try{localStorage.setItem('amp-flight-best',String(best))}catch{}}
+     hud();cue.textContent=targets[g.expected].name+' cleared · '+progress+'/'+seq.length;
+     if(progress===seq.length){mode='cleared';pb.hidden=true;cue.hidden=true;panel('Round complete','Code cracked.',score+' gates cleared so far. Next round steps up the challenge.','Next round',()=>{round++;memorise()},false,seq);return}
+   }
+ }
+}
+function box(x,y,w,h,r,fill,stroke){ctx.beginPath();ctx.roundRect(x,y,w,h,r);ctx.fillStyle=fill;ctx.fill();if(stroke){ctx.strokeStyle=stroke;ctx.lineWidth=1;ctx.stroke()}}
+function paint(){
+ if(variant==='classic'){classicPaint();return}
+ const gr=ctx.createLinearGradient(0,0,0,H);gr.addColorStop(0,'#1c2132');gr.addColorStop(1,'#14191e');ctx.fillStyle=gr;ctx.fillRect(0,0,W,H);
+ ctx.fillStyle='#d8ffaa';for(const [sx,sy,v,size] of stars){ctx.globalAlpha=v;ctx.fillRect((sx+W-(time*12)%W)%W,sy,size,size)}ctx.globalAlpha=1;
+ ctx.strokeStyle='#8490982d';ctx.lineWidth=1;ctx.setLineDash([4,6]);for(const cy of centres){ctx.beginPath();ctx.moveTo(0,cy);ctx.lineTo(W,cy);ctx.stroke()}ctx.setLineDash([]);
+ ctx.fillStyle='#232d27';ctx.beginPath();ctx.moveTo(0,455);for(let j=0;j<=12;j++)ctx.lineTo(j*32,445+37*Math.sin(j*.82+time*.2));ctx.lineTo(W,H);ctx.lineTo(0,H);ctx.fill();
+ if(mode==='intro'){const g=gates[0];if(g)gate(276,g.lanes)}
+ else for(const g of gates)if(g.x<W&&g.x+gateW>0)gate(g.x,g.lanes);
+ ctx.save();ctx.translate(craftX,y);ctx.rotate(mode==='fly'?Math.min(.43,Math.max(-.31,vy/620)):0);
+ ctx.beginPath();ctx.moveTo(-16,0);ctx.lineTo(-31,2);ctx.lineTo(-16,6);ctx.fillStyle='#d9fa8a66';ctx.fill();
+ ctx.beginPath();ctx.moveTo(-20,-9);ctx.lineTo(18,0);ctx.lineTo(-19,12);ctx.lineTo(-11,3);ctx.closePath();ctx.fillStyle='#ddff89';ctx.fill();ctx.lineWidth=1.4;ctx.strokeStyle='#edfdbc';ctx.stroke();ctx.fillStyle='#4b631e';ctx.fillRect(-8,1,12,1.4);ctx.restore();
+}
+function gate(x,lanes){
+ box(x,9,gateW,H-18,8,'#252830d9','#747882');
+ for(let i=0;i<3;i++){
+   const cy=centres[i],t=targets[lanes[i]];box(x+1,cy-halfGap,gateW-2,halfGap*2,7,'#15181f',t.color);
+   ctx.font='bold 23px system-ui';ctx.textAlign='center';ctx.textBaseline='middle';ctx.fillStyle=t.color;ctx.fillText(t.symbol,x+gateW/2,cy-8);
+   ctx.font='bold 9px system-ui';ctx.fillText(t.gate,x+gateW/2,cy+14);
+ }
+}
+let variant='classic', pipes=[], pipeIndex=0, cleared=[], pipeRng=random(seed), flapAt=0;
+const floorY=478, pipeHalf=66, pipeWidth=62, pipeSpace=212, pipeSpeed=134, hitY=10, hitX=12;
+function selectVariant(next){
+ variant=next;
+ const button=q('#variant');button.textContent=next==='classic'?'Memory mode':'Classic mode';
+ button.setAttribute('aria-pressed',String(next==='memory'));
+ try{best=Number(localStorage.getItem(next==='classic'?'amp-flight-classic-best':'amp-flight-best'))||0}catch{best=0}
+ q('#round-label').textContent=next==='classic'?'PIPES':'ROUND';
+ if(next==='classic')classicIntro();else intro();
+}
+function addPipe(x){
+ const t=pipeIndex++%targets.length,old=pipes.at(-1);
+ const centre=old?Math.max(142,Math.min(346,old.centre+(pipeRng()-.5)*185)):255;
+ pipes.push({x,centre,t,done:false});
+}
+function classicReset(){
+ mode='intro';round=score=0;newHigh=false;time=0;y=237;vy=0;flapAt=-1;pipeIndex=0;cleared=[];
+ pipes=[];pipeRng=random(seed);addPipe(334);addPipe(334+pipeSpace);generation++;
+ pb.hidden=true;cue.hidden=true;hud();
+}
+function classicIntro(){
+ classicReset();panel('Classic flight','Tap. Flap. Repeat.','One gap at a time. Every pipe is an AMP target. One hit ends the run.','Tap to play',classicStart);
+}
+function classicStart(){
+ classicReset();mode='fly';last=performance.now();flapAt=0;vy=-218;ov.hidden=true;pb.hidden=false;pb.textContent='Pause';
+}
+function classicHit(p,birdY){return birdY-hitY<p.centre-pipeHalf||birdY+hitY>p.centre+pipeHalf}
+function classicEnd(){
+ mode='lost';pb.hidden=true;const recap=cleared.length?cleared:[pipes.find(p=>!p.done)?.t??0];
+ panel(newHigh?'New personal best':'Run complete',score+' '+(score===1?'pipe':'pipes')+' cleared','One tap to go again. Or take one of these into real life.','Play again',classicStart,false,recap);
+}
+function classicStep(dt){
+ time+=dt;vy=Math.min(370,vy+580*dt);y+=vy*dt;
+ if(y-hitY<0||y+hitY>=floorY){classicEnd();return}
+ for(const p of pipes){
+   p.x-=pipeSpeed*dt;if(p.done)continue;
+   if(p.x-5<craftX+hitX&&p.x+pipeWidth+5>craftX-hitX&&classicHit(p,y)){classicEnd();return}
+   if(p.x+pipeWidth+5<craftX-hitX){p.done=true;score++;round=score;cleared.push(p.t);
+      if(score>best){best=score;newHigh=true;try{localStorage.setItem('amp-flight-classic-best',String(best))}catch{}}
+      hud();
+   }
+ }
+ if(pipes[0]?.x < -100)pipes.shift();
+ if(pipes.at(-1).x+pipeSpace < W+230)addPipe(pipes.at(-1).x+pipeSpace);
+}
+function pixel(x,y,w,h,c){ctx.fillStyle=c;ctx.fillRect(Math.floor(x),Math.floor(y),w,h)}
+function classicPipe(p){
+ const {x,centre,t}=p,top=centre-pipeHalf,bottom=centre+pipeHalf;
+ const body=(y,h)=>{pixel(x,y,pipeWidth,h,'#183d29');pixel(x+3,y,pipeWidth-6,h,'#78b952');pixel(x+6,y,9,h,'#b5dd75');pixel(x+49,y,9,h,'#518d46')};
+ const lip=y=>{pixel(x-5,y,pipeWidth+10,22,'#183d29');pixel(x-2,y+3,pipeWidth+4,16,'#88c559');pixel(x+2,y+3,9,16,'#c0e986');pixel(x+50,y+3,10,16,'#5c9b4b')};
+ body(0,top);lip(top-22);body(bottom,floorY-bottom);lip(bottom);
+ const tag=targets[t];ctx.fillStyle='#163626';ctx.font='bold 9px ui-monospace,monospace';ctx.textAlign='center';ctx.textBaseline='middle';ctx.fillText(tag.gate,x+31,bottom+11);
+}
+const sprite=['......AAAA....','....AALLWWA...','...ALLLWWWKA..','..ALLLLWWWKA..','.ALLLLLLWWAA..','ALSSSLLLLAAOAA','ASLLLSLLLAOOOA','ASLLLSLLLAAAA.','.ASSSLLLLA....','..AALLLAA.....','....AAA.......'];
+const spriteColors={A:'#282844',L:'#c4b0f9',S:'#8b70c0',W:'#f9f5fa',K:'#282844',O:'#ffb679'};
+function classicPaint(){
+ const sky=ctx.createLinearGradient(0,0,0,floorY);sky.addColorStop(0,'#9fd6e3');sky.addColorStop(1,'#e1edbe');ctx.fillStyle=sky;ctx.fillRect(0,0,W,H);
+ pixel(267,55,42,42,'#f7eebc');pixel(260,62,56,28,'#f7eebc');
+ for(let i=0;i<5;i++){const x=(i*118+35-(time*15)%590+590)%590-45,h=68+(i%3)*58;pixel(x,h,59,13,'#edf6df');pixel(x+9,h-9,36,12,'#edf6df');pixel(x+17,h-16,20,8,'#edf6df')}
+ for(let i=0;i<15;i++){const x=(i*32-(time*17)%480+480)%480-40,h=35+(i*19)%62;pixel(x,floorY-h,27,h,i%2?'#8fbca5':'#a8cab3');pixel(x+5,floorY-h+8,4,8,'#c6ddd3');pixel(x+14,floorY-h+8,4,8,'#c6ddd3')}
+ for(const p of pipes)if(p.x<W+6&&p.x+pipeWidth>0)classicPipe(p);
+ for(let i=0;i<10;i++){const x=(i*53-(time*31)%530+530)%530-45;pixel(x,floorY-10,46,10,'#72ab78');pixel(x+8,floorY-19,30,10,'#7db980')}
+ pixel(0,floorY,W,3,'#293932');pixel(0,floorY+3,W,10,'#a2cb65');pixel(0,floorY+13,W,19,'#d8bc93');
+ for(let i=0;i<23;i++)pixel(i*18-(time*pipeSpeed)%18,floorY+3,7,7,'#83ae5c');
+ ctx.save();ctx.translate(craftX,y);ctx.rotate(mode==='fly'?Math.max(-.28,Math.min(.65,vy/525)):0);
+ for(let row=0;row<sprite.length;row++)for(let col=0;col<sprite[row].length;col++){const sym=sprite[row][col];if(sym!=='.')pixel(col*2.65-18,row*2.65-15,2.75,2.75,spriteColors[sym])}
+ if(mode==='fly'&&time-flapAt<.13)pixel(-15,-7,10,6,'#ad97e9');ctx.restore();
+}
+
+function fit(){const rect=cv.getBoundingClientRect(),px=Math.min(3,window.devicePixelRatio||1);cv.width=Math.round(rect.width*px);cv.height=Math.round(rect.height*px);ctx.setTransform(cv.width/W,0,0,cv.height/H,0,0);paint()}
+function tick(ts){const dt=Math.min(.032,(ts-(last||ts))/1000);last=ts;if(mode==='fly'){if(variant==='classic')classicStep(dt);else step(dt)}paint();requestAnimationFrame(tick)}
+window.addEventListener('resize',fit);
+document.addEventListener('visibilitychange',()=>{if(document.hidden)pause()});
+cv.addEventListener('pointerdown',e=>{if(e.isPrimary){e.preventDefault();flap()}});
+document.addEventListener('keydown',e=>{if((e.code==='Space'||e.code==='ArrowUp')&&mode==='fly'){e.preventDefault();if(!e.repeat)flap()}else if(e.code==='Escape')pause()});
+pb.onclick=pause;q('#variant').onclick=()=>selectVariant(variant==='classic'?'memory':'classic');selectVariant('classic');fit();requestAnimationFrame(tick);
+</script>
+</body></html>
