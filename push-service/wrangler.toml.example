@@ -1,0 +1,11 @@
+name = "amp-private-push"
+main = "worker.mjs"
+compatibility_date = "2026-12-27"
+[triggers]
+crons = ["0 7,8 * * *"]
+[[d1_databases]]
+binding = "DB"
+database_name = "amp-private-push"
+database_id = "REPLACE_WITH_CREATED_PRIVATE_DATABASE_ID"
+# Configure PAIRING_TOKEN, VAPID_SUBJECT, VAPID_PUBLIC_KEY and VAPID_PRIVATE_KEY as secrets.
+# Do not put secret values in the config or public repository.
