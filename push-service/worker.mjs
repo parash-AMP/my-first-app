@@ -17,8 +17,24 @@ function subscription(input){
   if(!k||typeof k.p256dh!=='string'||typeof k.auth!=='string'||!(/^[A-Za-z0-9_-]{87}$/.test(k.p256dh))||!(/^[A-Za-z0-9_-]{22}$/.test(k.auth)))throw Error('Invalid push encryption keys');
   return {endpoint:url.href,expirationTime:null,keys:{p256dh:k.p256dh,auth:k.auth}};
 }
+function base64url(bytes){return btoa(String.fromCharCode(...bytes)).replace(/\+/g,'-').replace(/\//g,'_').replace(/=+$/,'')}
+async function getKeys(env){
+  // Generate a single VAPID keypair in the private database, never in the public repository or browser.
+  await env.DB.prepare('CREATE TABLE IF NOT EXISTS push_keys (id INTEGER PRIMARY KEY, public_key TEXT NOT NULL, private_key TEXT NOT NULL)').run();
+  let row=await env.DB.prepare('SELECT public_key, private_key FROM push_keys WHERE id=1').first();
+  if(!row){
+    const kp=await crypto.subtle.generateKey({name:'ECDSA',namedCurve:'P-256'},true,['sign','verify']);
+    const pub=base64url(new Uint8Array(await crypto.subtle.exportKey('raw',kp.publicKey)));
+    const priv=(await crypto.subtle.exportKey('jwk',kp.privateKey)).d;
+    if(!priv)throw Error('Key setup failed');
+    await env.DB.prepare('INSERT OR IGNORE INTO push_keys(id,public_key,private_key) VALUES(1,?,?)').bind(pub,priv).run();
+    row=await env.DB.prepare('SELECT public_key, private_key FROM push_keys WHERE id=1').first();
+  }
+  if(!row)throw Error('Key setup failed');
+  return {subject:'https://parash-amp.github.io/my-first-app/',publicKey:row.public_key,privateKey:row.private_key};
+}
 async function push(env,sub,message){
-  const payload=await buildPushPayload({data:message,options:{ttl:900,urgency:'normal'}},sub,{subject:env.VAPID_SUBJECT,publicKey:env.VAPID_PUBLIC_KEY,privateKey:env.VAPID_PRIVATE_KEY});
+  const payload=await buildPushPayload({data:message,options:{ttl:900,urgency:'normal'}},sub,await getKeys(env));
   return fetch(sub.endpoint,{...payload,redirect:'error'});
 }
 async function scheduled(env,now=new Date()){
@@ -47,7 +63,7 @@ export default {
     if(req.headers.get('Origin')!==ORIGIN)return new Response('Not found',{status:404});
     if(req.method==='OPTIONS')return new Response(null,{status:204,headers});
     const path=new URL(req.url).pathname;
-    if(path==='/config'&&req.method==='GET')return reply({publicKey:env.VAPID_PUBLIC_KEY||null});
+    if(path==='/config'&&req.method==='GET'){try{if(!env.PAIRING_TOKEN)return reply({publicKey:null});const keys=await getKeys(env);return reply({publicKey:keys.publicKey});}catch{return reply({error:'Notification service unavailable'},503);}}
     if(!await authorised(req,env))return reply({error:'Pairing not authorised'},401);
     const route=/^\/device\/([0-9a-f]{32})(\/test)?$/.exec(path);
     if(!route||!ID.test(route[1]))return reply({error:'Not found'},404);
@@ -75,4 +91,4 @@ export default {
   },
   async scheduled(controller,env,ctx){ctx.waitUntil(scheduled(env,new Date(controller.scheduledTime)));}
 };
-export {scheduled,subscription};
+export {scheduled,subscription,getKeys};
