@@ -187,9 +187,17 @@ html[data-look=graphite]{
     display: grid;
     grid-template-columns: repeat(var(--glass-count),minmax(0,1fr));
     align-items: stretch;
+    justify-items: stretch;
     isolation: isolate;
-    left: max(10px,env(safe-area-inset-left,0px));
-    right: max(10px,env(safe-area-inset-right,0px));
+    /* Symmetric safe-area margins keep the dock centred, including on notched screens. */
+    --glass-inset: max(10px,env(safe-area-inset-left,0px),env(safe-area-inset-right,0px));
+    position: fixed;
+    left: var(--glass-inset);
+    right: var(--glass-inset);
+    width: auto;
+    max-width: 540px;
+    margin-inline: auto;
+    box-sizing: border-box;
     bottom: calc(8px + env(safe-area-inset-bottom,0px));
     height: 62px;
     padding: var(--glass-edge);
@@ -244,8 +252,15 @@ html[data-look=graphite]{
     min-width: 0;
     min-height: 44px;
     width: 100%;
-    padding: 3px 2px;
+    margin: 0;
+    padding: 0 2px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    flex-direction: column;
     gap: 3px;
+    font-size: clamp(9px,2.56vw,10px);
+    text-align: center;
     border-radius: 23px;
     background: transparent;
     color: #d6dbe4;
@@ -253,7 +268,8 @@ html[data-look=graphite]{
     transform: none;
     transition: color 160ms ease-out, transform 220ms cubic-bezier(.2,.73,.3,1.35);
   }
-  #mobileNav .nav-item svg{width:20px;height:20px}
+  #mobileNav .nav-item svg{width:20px;height:20px;flex:none;display:block}
+  #mobileNav .nav-item span{white-space:nowrap;max-width:100%;overflow:hidden;text-overflow:ellipsis;line-height:1.2;text-align:center}
   #mobileNav .nav-item.active {
     color: #e8ffbf;
     font-weight: 730;
@@ -382,4 +398,10 @@ html[data-look=graphite]{
 .wealth-ribbon-track[data-wealth-edge="end"]>span{border-radius:0 3px 3px 0}
 @media(max-width:760px){
  .glass-page-deck .wealth-ribbon-track{margin-inline:-34px}
+}
+
+/* Keep horizontal content overflow from shifting the fixed mobile tab bar. */
+@media(max-width:760px){
+  html,body{max-width:100%;overflow-x:clip}
+  .app-shell,.workspace{min-width:0;max-width:100%}
 }
