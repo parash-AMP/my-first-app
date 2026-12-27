@@ -714,7 +714,7 @@ function openFlight(trigger){
 
  // A single calm, full-screen celebration for a newly completed checkpoint.
  let checkpointCelebrationCleanup=null;
- const checkpointAnimationOptions=[['auto','Automatic (match goal)'],['health','Health · heartbeat'],['physique','Physique · scale'],['revenue','Revenue · match stage'],['validate','Revenue · validation target'],['build','Revenue · build'],['launch','Revenue · launch'],['earn','Revenue · rising chart'],['creative','Creative · film'],['romantic','Connection · hearts'],['language','Language · speech'],['generic','Universal · completed tick'],['off','No celebration']];
+ const checkpointAnimationOptions=[['auto','Automatic (match goal)'],['health','Health · heartbeat'],['physique','Physique · scale'],['revenue','Revenue · match stage'],['validate','Revenue · validation target'],['build','Revenue · build'],['launch','Revenue · launch'],['earn','Revenue · rising chart'],['creative','Creative · film'],['romantic','Connection · hearts'],['language','Language · speech'],['generic','Universal · completed tick'],['trophy','Universal · trophy reveal'],['summit','Universal · mountain summit'],['target','Universal · bullseye'],['bolt','Universal · lightning'],['shield','Universal · shield'],['flag','Universal · finish flag'],['book','Universal · knowledge'],['spark','Universal · starburst'],['off','No celebration']];
  const checkpointStepAnimationOptions=[['inherit','Inherit goal animation'],...checkpointAnimationOptions];
  function setCheckpointAnimation(record,value,step=false){
   if((step&&value==='inherit')||(!step&&value==='auto')||!checkpointAnimationOptions.some(x=>x[0]===value)){delete record.animation;return;}
@@ -735,12 +735,20 @@ function openFlight(trigger){
   if(selected==='creative'||(auto&&/creativ|video|content|film/.test(name)))return {label:'Creative milestone',colour:'#b3c9ff',svg:path('M19 24h62v52H19zM19 35h62M30 24l10 11M50 24l10 11M45 44l18 10-18 10z')};
   if(selected==='romantic'||(auto&&/romantic|relation|dating|date|connection/.test(name)))return {label:'Connection milestone',colour:'#f0a9c6',svg:path('M12 41c0-11 15-15 23-3 8-12 23-8 23 3 0 12-23 28-23 28S12 53 12 41z')+path('M50 41c0-11 15-15 23-3 8-12 23-8 23 3 0 12-23 28-23 28s-23-16-23-28z')};
   if(selected==='language'||(auto&&/mandarin|language|chinese|speaking|learn/.test(name))){return {label:/speaking|assess|conversation/.test(milestone)?'Speaking progress':'Learning progress',colour:'#f4d39b',svg:path('M13 20h62v40H43L27 73V60H13zM45 70h14l14 10V68h13V40H83')+path('M24 35h31M24 45h21')}}
+  if(selected==='trophy')return {label:'Achievement unlocked',colour:'#f0d58e',motion:'rise',svg:path('M31 18h38v20c0 18-8 29-19 29S31 56 31 38zM31 28H16v7c0 16 12 20 19 20M69 28h15v7c0 16-12 20-19 20M50 67v14M33 83h34')};
+  if(selected==='summit')return {label:'Milestone conquered',colour:'#a6e2d4',motion:'rise',svg:path('M10 77l28-39 13 17 10-14 29 36H10zM38 38l-9 13 9-4 9 4M61 41l-8 11 8-3 8 5M38 38V16l18 6-18 5')};
+  if(selected==='target')return {label:'Target hit',colour:'#d5f88c',motion:'orbit',svg:circle(50,50,34)+circle(50,50,22)+circle(50,50,9)+path('M51 49l31-31M69 18h13v13')};
+  if(selected==='bolt')return {label:'Momentum gained',colour:'#d6f49a',motion:'sweep',svg:path('M57 9L21 55h26l-5 36 37-50H53z')};
+  if(selected==='shield')return {label:'Discipline proven',colour:'#c3d1ff',motion:'settle',svg:path('M50 15l32 14v20c0 17-12 30-32 39-20-9-32-22-32-39V29zM34 51l11 11 24-25')};
+  if(selected==='flag')return {label:'Finish line reached',colour:'#d5f88c',motion:'sweep',svg:path('M23 89V17M23 20c18-9 31 8 53 0v37c-22 8-35-9-53 0M23 32c18-9 31 8 53 0M23 45c18-9 31 8 53 0M41 17v37M59 22v37')};
+  if(selected==='book')return {label:'Knowledge gained',colour:'#f3d6a9',motion:'settle',svg:path('M50 28C37 18 24 18 12 23v54c12-5 25-5 38 5 13-10 26-10 38-5V23c-12-5-25-5-38 5v54M22 35c8-1 14 0 19 4M22 48c8-1 14 0 19 4M59 39c5-4 11-5 19-4M59 52c5-4 11-5 19-4')};
+  if(selected==='spark')return {label:'Progress made',colour:'#d7c3ff',motion:'orbit',svg:path('M50 10l7 27 27 7-27 7-7 27-7-27-27-7 27-7zM20 15l3 9 9 3-9 3-3 9-3-9-9-3 9-3zM80 65l3 9 9 3-9 3-3 9-3-9-9-3 9-3z')};
   return {label:'Checkpoint achieved',colour:'#d5f88c',svg:circle(50,50,33)+path('M32 50l12 12 25-25')};
  }
  function celebrateCheckpoint(goal,step){
   if(checkpointCelebrationCleanup)checkpointCelebrationCleanup();
   const theme=checkpointTheme(goal,step);if(!theme)return;const p=goalProgress(goal),completed=goal.steps.filter(s=>s.done).length,left=goal.steps.length-completed;
-  const overlay=document.createElement('div');overlay.className='amp-checkpoint-celebration';
+  const overlay=document.createElement('div');overlay.className='amp-checkpoint-celebration'+(theme.motion?' amp-celebrate-motion-'+theme.motion:'');
   overlay.style.setProperty('--celebrate-accent',theme.colour);overlay.setAttribute('role','status');overlay.setAttribute('aria-live','polite');
   overlay.innerHTML='<div class="amp-celebration-halo" aria-hidden="true"></div><div class="amp-celebration-orbit" aria-hidden="true"></div><div class="amp-celebration-content"><span class="amp-celebration-kicker">'+E(p===100?'JOURNEY COMPLETE':theme.label.toUpperCase())+'</span><div class="amp-celebration-emblem" aria-hidden="true"><svg viewBox="0 0 100 100" fill="none" stroke="currentColor" stroke-width="4" stroke-linecap="round" stroke-linejoin="round">'+theme.svg+'</svg></div><span class="amp-celebration-goal">'+E(goal.name)+'</span><h2>'+E(step.name)+'</h2><div class="amp-celebration-percent">'+p+'<span>%</span></div><p>'+completed+' of '+goal.steps.length+' complete · '+(left?left+' left':'All checkpoints reached')+'</p><div class="amp-celebration-meter" aria-hidden="true"><i style="width:'+p+'%"></i></div><small>Tap anywhere to dismiss</small></div>';
   const onKey=e=>{if(e.key==='Escape')dismiss()};
