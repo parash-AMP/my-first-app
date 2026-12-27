@@ -1,5 +1,5 @@
-const CACHE='amp-shell-celebration-v2';
-const ASSETS=['./','./index.html','./graphite.css?v=8','./glass-tabs.js?v=3','./locked-in.mp3','./soundtrack.js?v=20261216-audio-playback1','./styles.css?v=20261213-lockedin1','./section-order.css?v=3','./section-order.js?v=3','./app.js?v=20261227-celebration2','./flight.html?v=1','./calendar-sync.js?v=20261203-property1','./tax-engine.js?v=20261203-property1','./tax-ui.js?v=20261203-property1','./finance.js?v=20261203-property1','./backup.js?v=20261214-wealthroad1','./enrichment.js?v=20261214-valuationfill1','./personalization.js?v=20261203-property1','./achievements.js?v=20261203-property1','./manifest.json','./amp-graphite-180.png','./amp-graphite-192.png','./amp-graphite-512.png'];
+const CACHE='amp-shell-push-v1';
+const ASSETS=['./','./index.html','./graphite.css?v=8','./glass-tabs.js?v=3','./locked-in.mp3','./soundtrack.js?v=20261216-audio-playback1','./styles.css?v=20261213-lockedin1','./section-order.css?v=3','./section-order.js?v=3','./push-client.js?v=20261227-push1','./app.js?v=20261227-push1','./flight.html?v=1','./calendar-sync.js?v=20261203-property1','./tax-engine.js?v=20261203-property1','./tax-ui.js?v=20261203-property1','./finance.js?v=20261203-property1','./backup.js?v=20261214-wealthroad1','./enrichment.js?v=20261214-valuationfill1','./personalization.js?v=20261203-property1','./achievements.js?v=20261203-property1','./manifest.json','./amp-graphite-180.png','./amp-graphite-192.png','./amp-graphite-512.png'];
 self.addEventListener('install',e=>{e.waitUntil(caches.open(CACHE).then(c=>c.addAll(ASSETS.map(url=>new Request(url,{cache:'reload'})))).then(()=>self.skipWaiting()))});
 self.addEventListener('activate',e=>{e.waitUntil(caches.keys().then(keys=>Promise.all(keys.filter(k=>k.startsWith('amp-shell-')&&k!==CACHE).map(k=>caches.delete(k)))).then(()=>self.clients.claim()))});
 // Safari can request only part of the MP3. Cache the full install asset,
@@ -42,3 +42,6 @@ self.addEventListener('fetch',e=>{
     }
   })());
 });
+
+self.addEventListener('push',event=>{let msg={};try{msg=event.data?.json()||{}}catch{}const safeTitle=typeof msg.title==='string'?msg.title.slice(0,80):'AMP';const safeBody=typeof msg.body==='string'?msg.body.slice(0,250):'You have upcoming goal checkpoints.';event.waitUntil(self.registration.showNotification(safeTitle,{body:safeBody,tag:'amp-goal-reminder',icon:'./amp-graphite-192.png',badge:'./amp-graphite-192.png'}))});
+self.addEventListener('notificationclick',event=>{event.notification.close();const url=new URL('./#goals',self.registration.scope).href;event.waitUntil((async()=>{const all=await clients.matchAll({type:'window',includeUncontrolled:true});const matched=all.find(c=>c.url.startsWith(self.registration.scope));if(matched){await matched.focus();await matched.navigate(url);}else await clients.openWindow(url)})())});
